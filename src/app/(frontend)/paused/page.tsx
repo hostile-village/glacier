@@ -1,0 +1,110 @@
+'use client'
+
+import { Suspense, useEffect, useState } from 'react'
+import Link from 'next/link'
+import { useSearchParams } from 'next/navigation'
+
+const DEFAULT_PAUSE_SECONDS = 2
+const STORAGE_KEY = 'glacier_pause_seconds'
+
+function PausedScreenContent() {
+  const searchParams = useSearchParams()
+  const appName = searchParams.get('app')?.trim() || 'Instagram'
+
+  const [secondsLeft, setSecondsLeft] = useState<number>(DEFAULT_PAUSE_SECONDS)
+  const [totalSeconds, setTotalSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY)
+      if (saved) {
+        const parsed = Number.parseInt(saved, 10)
+        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
+          setSecondsLeft(parsed)
+          setTotalSeconds(parsed)
+        }
+      }
+    } catch {
+      // Ignore storage access errors
+    }
+  }, [])
+
+  useEffect(() => {
+    if (secondsLeft <= 0) return
+    const timer = window.setInterval(() => {
+      setSecondsLeft((prev) => (prev <= 1 ? 0 : prev - 1))
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [secondsLeft])
+
+  const progress = totalSeconds > 0 ? ((totalSeconds - secondsLeft) / totalSeconds) * 100 : 100
+
+  return (
+    <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-gradient-to-b from-[#0b1f2a] via-[#102c3b] to-[#0a1a24] px-6 py-12 text-white">
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.18),_transparent_55%)]" />
+
+      <section className="relative z-10 w-full max-w-sm rounded-[28px] border border-white/15 bg-white/10 p-8 text-center shadow-[0_24px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl">
+        <span className="inline-block rounded-full border border-cyan-300/30 bg-cyan-400/10 px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.16em] text-cyan-200">
+          App Pauser
+        </span>
+
+        <h1 className="mt-5 font-[Manrope] text-3xl font-extrabold tracking-tight text-white">
+          {appName} is paused
+        </h1>
+
+        {secondsLeft > 0 ? (
+          <div className="mt-8 flex flex-col items-center">
+            <div className="flex size-28 items-center justify-center rounded-full border-4 border-cyan-300/30 bg-white/5 shadow-inner">
+              <span className="font-[Manrope] text-4xl font-extrabold tabular-nums text-cyan-200">
+                {secondsLeft}s
+              </span>
+            </div>
+            <div className="mt-6 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+              <div
+                className="h-full rounded-full bg-cyan-400 transition-all duration-1000 ease-linear"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+            <p className="mt-4 text-xs text-cyan-100/75">
+              Take a breath before continuing.
+            </p>
+          </div>
+        ) : (
+          <div className="mt-8">
+            <p className="mb-5 text-sm text-cyan-100">
+              Would you still like to use the app? A <strong className="font-extrabold text-white">penalty</strong> will be given.
+            </p>
+            <div className="grid grid-cols-2 gap-3">
+              <Link
+                href="/paused/confirm"
+                className="rounded-2xl bg-cyan-400 px-5 py-3.5 font-[Manrope] text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-cyan-300 active:scale-[0.98]"
+              >
+                YES
+              </Link>
+              <Link
+                href="/paused/home"
+                className="rounded-2xl border border-white/25 bg-white/10 px-5 py-3.5 font-[Manrope] text-sm font-extrabold text-white transition hover:bg-white/20 active:scale-[0.98]"
+              >
+                NO
+              </Link>
+            </div>
+          </div>
+        )}
+      </section>
+    </main>
+  )
+}
+
+export default function PausedPage() {
+  return (
+    <Suspense
+      fallback={
+        <main className="flex min-h-screen w-full items-center justify-center bg-[#0b1f2a] text-white">
+          <p className="font-[Manrope] text-sm font-bold text-cyan-200">Loading...</p>
+        </main>
+      }
+    >
+      <PausedScreenContent />
+    </Suspense>
+  )
+}

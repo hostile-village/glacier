@@ -1,0 +1,1444 @@
+'use client'
+
+import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
+import { createPortal } from 'react-dom'
+import Image from 'next/image'
+import { SettingsPage, WeeklyLeaderboard } from './SettingsPage'
+import { IcebergFullscreen, MY_PENGUIN_COLLECTION } from './IcebergFullscreen'
+import { NotificationsPopover, type AppNotification } from './NotificationsPopover'
+import { ThreeGlacierScene } from './ThreeGlacierScene'
+import {
+  DEFAULT_CURRENT_USER,
+  INITIAL_FOCUS_TASKS,
+  loadLocalUserState,
+  saveLocalUserState,
+  type FocusTask,
+} from '@/lib/local-profile'
+import type { SocialData, SocialUser } from '@/lib/social-types'
+
+type IconName =
+  | 'home'
+  | 'phone'
+  | 'check'
+  | 'checkmark'
+  | 'timer'
+  | 'user'
+  | 'gift'
+  | 'medal'
+  | 'target'
+  | 'chart'
+  | 'snowflake'
+  | 'flame'
+  | 'bell'
+  | 'chevron'
+  | 'lock'
+  | 'calendar'
+  | 'shield'
+  | 'arrow-down'
+  | 'plus'
+  | 'pause'
+  | 'play'
+  | 'reset'
+  | 'moon'
+  | 'sun'
+  | 'list'
+
+function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
+  const paths: Record<IconName, ReactNode> = {
+    home: (
+      <>
+        <path d="m3 11 9-8 9 8" />
+        <path d="M5 10v10h14V10M9 20v-6h6v6" />
+      </>
+    ),
+    phone: (
+      <>
+        <rect x="6" y="2.5" width="12" height="19" rx="2.5" />
+        <path d="M10 18.5h4" />
+      </>
+    ),
+    check: (
+      <>
+        <rect x="3" y="3" width="18" height="18" rx="3" />
+        <path d="m8 12 2.7 2.7L16.5 9" />
+      </>
+    ),
+    checkmark: <path d="m5.5 12.5 4 4L18.5 7.5" />,
+    timer: (
+      <>
+        <circle cx="12" cy="13" r="8.5" />
+        <path d="M12 9v5l3 2M9 2h6M12 2v2" />
+      </>
+    ),
+    reset: <path d="M20 11a8 8 0 1 0 1.7 5M20 4v7h-7" />,
+    user: (
+      <>
+        <circle cx="12" cy="8" r="4" />
+        <path d="M4.5 21a7.5 7.5 0 0 1 15 0" />
+      </>
+    ),
+    gift: (
+      <>
+        <rect x="3" y="9" width="18" height="12" rx="2" />
+        <path d="M12 9v12M3 13h18M12 9c-4 0-6-1.2-6-3 0-1.3 1-2 2.2-2C10.5 4 12 9 12 9Zm0 0c4 0 6-1.2 6-3 0-1.3-1-2-2.2-2C13.5 4 12 9 12 9Z" />
+      </>
+    ),
+    medal: (
+      <>
+        <circle cx="12" cy="10" r="6" />
+        <path d="m8 15-1 7 5-3 5 3-1-7M12 7l.8 1.7 1.9.3-1.4 1.3.3 1.9-1.6-.9-1.6.9.3-1.9L9.3 9l1.9-.3Z" />
+      </>
+    ),
+    target: (
+      <>
+        <circle cx="12" cy="12" r="9" />
+        <circle cx="12" cy="12" r="5" />
+        <circle cx="12" cy="12" r="1" />
+        <path d="m15 9 5-5M17 4h3v3" />
+      </>
+    ),
+    chart: (
+      <>
+        <path d="M4 20V10M10 20V4M16 20v-7M22 20V7" />
+      </>
+    ),
+    snowflake: (
+      <>
+        <path d="M12 2v20M4 7l16 10M4 17 20 7M9 4l3 3 3-3M9 20l3-3 3 3" />
+      </>
+    ),
+    flame: (
+      <path d="M13.2 2c.5 4-2.7 5.3-1.7 8.5.8-1 1.3-2 1.3-3.2 3.5 2.4 5 5 4 8.4A5.2 5.2 0 0 1 12 20c-3.6 0-6-2.5-5.5-6 .4-2.8 2.2-4.8 4.3-7.2.1 2.1.8 3.2 1.4 3.8C11.8 7.5 14.6 6 13.2 2Z" />
+    ),
+    bell: (
+      <>
+        <path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4" />
+      </>
+    ),
+    chevron: <path d="m9 5 7 7-7 7" />,
+    lock: (
+      <>
+        <rect x="5" y="10" width="14" height="11" rx="2" />
+        <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+      </>
+    ),
+    calendar: (
+      <>
+        <rect x="3" y="5" width="18" height="16" rx="2" />
+        <path d="M8 3v4M16 3v4M3 10h18M9.5 14.5l1.5 1.5 3.5-4" />
+      </>
+    ),
+    shield: (
+      <>
+        <path d="M12 3 5 6v5c0 4.6 2.7 8.1 7 10 4.3-1.9 7-5.4 7-10V6l-7-3Z" />
+        <path d="m9 12 2 2 4-4" />
+      </>
+    ),
+    'arrow-down': (
+      <>
+        <path d="M12 4v15M6 13l6 6 6-6" />
+      </>
+    ),
+    plus: <path d="M12 5v14M5 12h14" />,
+    pause: (
+      <>
+        <path d="M9 5v14M15 5v14" />
+      </>
+    ),
+    play: <path d="m8 5 11 7-11 7V5Z" />,
+    moon: <path d="M20 15.5A8.5 8.5 0 0 1 8.5 4 8.5 8.5 0 1 0 20 15.5Z" />,
+    sun: (
+      <>
+        <circle cx="12" cy="12" r="4" />
+        <path d="M12 2v2M12 20v2M4.93 4.93l1.42 1.42M17.65 17.65l1.42 1.42M2 12h2M20 12h2M4.93 19.07l1.42-1.42M17.65 6.35l1.42-1.42" />
+      </>
+    ),
+    list: <path d="M5 6h14M5 12h14M5 18h14" />,
+  }
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name]}
+    </svg>
+  )
+}
+
+function Penguin() {
+  return (
+    <div className="penguin-wrap" aria-hidden="true">
+      <span className="spark spark-one" />
+      <span className="spark spark-two" />
+      <div className="penguin">
+        <div className="penguin-body">
+          <span className="penguin-face" />
+          <span className="eye eye-left" />
+          <span className="eye eye-right" />
+          <span className="beak" />
+          <span className="belly" />
+          <span className="foot foot-left" />
+          <span className="foot foot-right" />
+        </div>
+        <div className="scarf">
+          <span />
+        </div>
+      </div>
+      <div className="ice-platform" />
+    </div>
+  )
+}
+
+const penguinSilhouettePath =
+  'M70 8C45 8 31 33 32 65C17 78 8 101 16 115C22 125 32 123 41 115C41 139 47 157 57 168L47 176H67L70 166L74 176H94L84 168C95 156 101 139 100 115C109 123 119 125 125 115C133 101 124 78 108 65C109 33 95 8 70 8Z'
+const TOTAL_DAILY_TASKS = 5
+const WHEEL_SPIN_DURATION_MS = 3500
+type WheelOutcome = 'spawn' | 'steal'
+
+function RewardSpinWheel({
+  outcome,
+  targetAngle,
+  spinning,
+}: {
+  outcome: WheelOutcome
+  targetAngle: number
+  spinning: boolean
+}) {
+  const [angle, setAngle] = useState(0)
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      setAngle(targetAngle)
+    })
+    return () => window.cancelAnimationFrame(frame)
+  }, [targetAngle])
+
+  return (
+    <svg
+      aria-label={
+        spinning
+          ? 'Reward wheel spinning'
+          : `Reward wheel landed on ${outcome}`
+      }
+      className="size-32 shrink-0"
+      role="img"
+      viewBox="0 0 200 200"
+    >
+      {/* Rotating wheel group centered at (100, 108), radius 80 */}
+      <g
+        style={{
+          transform: `rotate(${angle}deg)`,
+          transformOrigin: '100px 108px',
+          transition: `transform ${WHEEL_SPIN_DURATION_MS}ms cubic-bezier(0.12, 0.8, 0.18, 1)`,
+        }}
+      >
+        {/* 2/3 Blue slice: "spawn" (120deg to 360deg clockwise from top) */}
+        <path
+          d="M 100 108 L 169.28 148 A 80 80 0 1 1 100 28 Z"
+          fill="#2589e6"
+          stroke="#ffffff"
+          strokeWidth="2.5"
+        />
+        {/* 1/3 Red slice: "steal" (0deg to 120deg clockwise from top) */}
+        <path
+          d="M 100 108 L 100 28 A 80 80 0 0 1 169.28 148 Z"
+          fill="#e24a4a"
+          stroke="#ffffff"
+          strokeWidth="2.5"
+        />
+        {/* Outer rim */}
+        <circle
+          cx="100"
+          cy="108"
+          r="80"
+          fill="none"
+          stroke="#102d3b"
+          strokeWidth="3.5"
+        />
+        {/* Blue slice content: Add (+) icon + "spawn" label (midpoint 240deg) */}
+        <g transform="translate(61.9 130) rotate(240)">
+          <path
+            d="M 0 -17 V -1 M -8 -9 H 8"
+            fill="none"
+            stroke="#ffffff"
+            strokeLinecap="round"
+            strokeWidth="3.5"
+          />
+          <text
+            fill="#ffffff"
+            fontFamily="Manrope, sans-serif"
+            fontSize="13"
+            fontWeight="800"
+            textAnchor="middle"
+            x="0"
+            y="14"
+          >
+            spawn
+          </text>
+        </g>
+        {/* Red slice content: Simple beige seagull icon + "steal" label (midpoint 60deg) */}
+        <g transform="translate(138.1 86) rotate(60)">
+          {/* Simple beige seagull */}
+          <path
+            d="M -14 -4 C -9 -11 -3 -11 0 -5 C 3 -11 9 -11 14 -4 C 9 -6 5 -5 3 -2 C 5 1 4 4 0 4 C -4 4 -5 1 -3 -2 C -5 -5 -9 -6 -14 -4 Z"
+            fill="#f3e3c3"
+            stroke="#d4bc94"
+            strokeLinejoin="round"
+            strokeWidth="1.2"
+          />
+          <circle cx="0" cy="-7" r="3" fill="#f3e3c3" />
+          <path d="M 2.5 -7.5 L 6.5 -6.5 L 2.5 -5.5 Z" fill="#e89b3c" />
+          <text
+            fill="#ffffff"
+            fontFamily="Manrope, sans-serif"
+            fontSize="13"
+            fontWeight="800"
+            textAnchor="middle"
+            x="0"
+            y="17"
+          >
+            steal
+          </text>
+        </g>
+        {/* Center hub */}
+        <circle
+          cx="100"
+          cy="108"
+          r="9"
+          fill="#ffffff"
+          stroke="#102d3b"
+          strokeWidth="3"
+        />
+      </g>
+      {/* Static triangular pointer at top (12 o'clock) */}
+      <polygon
+        points="89,6 111,6 100,32"
+        fill="#102d3b"
+        stroke="#ffffff"
+        strokeLinejoin="round"
+        strokeWidth="2.5"
+      />
+    </svg>
+  )
+}
+
+function TaskPenguinProgress({ completed }: { completed: number }) {
+  const fillHeight = Math.min(180, Math.max(0, completed * (180 / TOTAL_DAILY_TASKS)))
+
+  return (
+    <svg
+      aria-label={`Penguin task progress: ${completed} of ${TOTAL_DAILY_TASKS} tasks complete`}
+      className="h-32 w-24 shrink-0"
+      role="img"
+      viewBox="0 0 140 180"
+    >
+      <defs>
+        <clipPath id="task-penguin-clip">
+          <path d={penguinSilhouettePath} />
+        </clipPath>
+      </defs>
+      <path d={penguinSilhouettePath} fill="var(--ice)" />
+      <rect
+        className="fill-cyan-500"
+        clipPath="url(#task-penguin-clip)"
+        height={fillHeight}
+        width="140"
+        x="0"
+        y={180 - fillHeight}
+      />
+      <path
+        d={penguinSilhouettePath}
+        fill="none"
+        stroke="currentColor"
+        strokeLinejoin="round"
+        strokeWidth="4"
+      />
+    </svg>
+  )
+}
+
+function TaskChecklist({
+  completedTasks,
+  onToggleTask,
+}: {
+  completedTasks: Set<number>
+  onToggleTask: (taskNumber: number) => void
+}) {
+  const allCompleted = completedTasks.size === TOTAL_DAILY_TASKS
+  const [spinState, setSpinState] = useState<{
+    outcome: WheelOutcome
+    targetAngle: number
+    spinning: boolean
+  } | null>(null)
+
+  useEffect(() => {
+    if (!allCompleted) {
+      setSpinState(null)
+      return
+    }
+
+    const outcome: WheelOutcome = Math.random() < 1 / 3 ? 'steal' : 'spawn'
+    // Red ("steal") spans 0..120deg locally; Blue ("spawn") spans 120..360deg locally.
+    // Pick a local angle safely away from the slice borders so the top pointer is unambiguous.
+    const localAngle =
+      outcome === 'steal'
+        ? 15 + Math.random() * 90
+        : 135 + Math.random() * 210
+    const fullSpins = (5 + Math.floor(Math.random() * 3)) * 360
+    const targetAngle = fullSpins + ((360 - localAngle) % 360)
+
+    setSpinState({ outcome, targetAngle, spinning: true })
+
+    const timer = window.setTimeout(() => {
+      setSpinState((current) =>
+        current ? { ...current, spinning: false } : null,
+      )
+    }, WHEEL_SPIN_DURATION_MS + 50)
+
+    return () => window.clearTimeout(timer)
+  }, [allCompleted])
+
+  const rewardMessage = !allCompleted
+    ? null
+    : !spinState || spinState.spinning
+      ? 'deciding reward…'
+      : spinState.outcome === 'spawn'
+        ? 'a new penguin spawned!'
+        : 'you get to steal someone else’s penguin!'
+
+  return (
+    <div>
+      <div
+        className={`mb-5 grid items-center gap-5 rounded-[24px] border border-[var(--line)] bg-[var(--ice)] px-5 py-4 text-[var(--blue-dark)] ${
+          allCompleted ? 'grid-cols-[128px_1fr]' : 'grid-cols-[96px_1fr]'
+        }`}
+      >
+        {allCompleted && spinState ? (
+          <RewardSpinWheel
+            outcome={spinState.outcome}
+            targetAngle={spinState.targetAngle}
+            spinning={spinState.spinning}
+          />
+        ) : (
+          <TaskPenguinProgress completed={completedTasks.size} />
+        )}
+        {rewardMessage && (
+          <p className="font-[Manrope] text-base font-extrabold leading-6 text-[var(--ink)]">
+            {rewardMessage}
+          </p>
+        )}
+      </div>
+      <p className="mb-4 text-xs font-semibold text-[var(--muted)]">
+        Completed tasks today: {completedTasks.size}
+      </p>
+      <div className="grid max-h-60 gap-2 overflow-y-auto pr-1">
+        {Array.from({ length: TOTAL_DAILY_TASKS }, (_, index) => {
+          const taskNumber = index + 1
+          const checked = completedTasks.has(taskNumber)
+
+          return (
+            <label
+              className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3.5 transition ${
+                checked
+                  ? 'border-cyan-200 bg-cyan-50/80 text-[var(--muted)]'
+                  : 'border-[var(--line)] bg-[var(--ice)] hover:-translate-y-0.5 hover:border-cyan-300'
+              }`}
+              key={taskNumber}
+            >
+              <input
+                checked={checked}
+                className="size-5 shrink-0 cursor-pointer accent-cyan-600"
+                onChange={() => onToggleTask(taskNumber)}
+                type="checkbox"
+              />
+              <span className={`font-[Manrope] text-sm font-bold ${checked ? 'line-through' : ''}`}>
+                Task#{taskNumber}
+              </span>
+            </label>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+const navItems: { label: string; icon: IconName }[] = [
+  { label: 'Home', icon: 'home' },
+  { label: 'Screen Time', icon: 'phone' },
+  { label: 'Tasks', icon: 'check' },
+  { label: 'Focus', icon: 'timer' },
+  { label: 'Tasks', icon: 'list' },
+]
+
+const PENGIES_PAYOUT = 186
+const PENGIES_INTERVAL = 2 * 60 * 60 * 1000
+
+const appUsage = [
+  {
+    name: 'Instagram',
+    category: 'Social',
+    time: '1h 42m',
+    minutes: 102,
+    color: '#ef799b',
+    mark: 'Ig',
+  },
+  {
+    name: 'YouTube',
+    category: 'Entertainment',
+    time: '58m',
+    minutes: 58,
+    color: '#f26464',
+    mark: 'Yt',
+  },
+  {
+    name: 'Messages',
+    category: 'Communication',
+    time: '41m',
+    minutes: 41,
+    color: '#53bd8c',
+    mark: 'Ms',
+  },
+  {
+    name: 'Safari',
+    category: 'Productivity',
+    time: '32m',
+    minutes: 32,
+    color: '#58a7dc',
+    mark: 'Sf',
+  },
+  { name: 'Spotify', category: 'Music', time: '24m', minutes: 24, color: '#47b87d', mark: 'Sp' },
+  { name: 'Maps', category: 'Navigation', time: '17m', minutes: 17, color: '#e9a458', mark: 'Mp' },
+]
+
+type ScheduledFocusTask = FocusTask & { scheduledMinutes: number }
+
+const taskMinutes = (task: FocusTask) => task.estimateMinutes ?? 10
+const totalTaskMinutes = (task: FocusTask) => task.spentMinutes + taskMinutes(task)
+
+const dueDatePriority = (dueDate: string, today: Date) => {
+  if (!dueDate) return 0
+  const due = new Date(`${dueDate}T00:00:00`)
+  const daysUntilDue = Math.ceil((due.getTime() - today.getTime()) / 86_400_000)
+  if (daysUntilDue <= 0) return 60
+  if (daysUntilDue === 1) return 50
+  if (daysUntilDue <= 3) return 40
+  if (daysUntilDue <= 7) return 25
+  return 10
+}
+
+const prioritizeFocusTasks = (tasks: FocusTask[]) => {
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+
+  return [...tasks].sort((a, b) => {
+    const aPriority = Math.min(taskMinutes(a), 60) + dueDatePriority(a.dueDate, today)
+    const bPriority = Math.min(taskMinutes(b), 60) + dueDatePriority(b.dueDate, today)
+    return bPriority - aPriority || a.id - b.id
+  })
+}
+
+const createFocusPlan = (tasks: FocusTask[], sessionLengthMinutes: number): ScheduledFocusTask[] => {
+  let minutesRemaining = sessionLengthMinutes
+
+  return tasks.map((task) => {
+    const scheduledMinutes = Math.min(taskMinutes(task), Math.max(minutesRemaining, 0))
+    minutesRemaining -= scheduledMinutes
+    return { ...task, scheduledMinutes }
+  })
+}
+
+const sessionTaskScheduleLabel = (task: ScheduledFocusTask) => `${task.scheduledMinutes} min focus time`
+
+function FocusPage({
+  focusTasks,
+  nextTaskId,
+  onFocusTasksChange,
+  onNextTaskIdChange,
+  onSessionChange,
+  onTaskToggle,
+  pausedApps,
+  sessionLengthMinutes,
+}: {
+  focusTasks: FocusTask[]
+  nextTaskId: number
+  onFocusTasksChange: Dispatch<SetStateAction<FocusTask[]>>
+  onNextTaskIdChange: Dispatch<SetStateAction<number>>
+  onSessionChange: (active: boolean) => void
+  onTaskToggle: (taskId: number, completed: boolean) => void
+  pausedApps: Set<string>
+  sessionLengthMinutes: number
+}) {
+  const [secondsLeft, setSecondsLeft] = useState(25 * 60)
+  const [isRunning, setIsRunning] = useState(false)
+  const [newTaskTitle, setNewTaskTitle] = useState('')
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
+  const [editingTaskTitle, setEditingTaskTitle] = useState('')
+  const [editingTaskEstimate, setEditingTaskEstimate] = useState('')
+  const [editingTaskDueDate, setEditingTaskDueDate] = useState('')
+  const [reportView, setReportView] = useState<'Daily' | 'Weekly'>('Weekly')
+  const [isSessionActive, setIsSessionActive] = useState(false)
+  const [sessionTasks, setSessionTasks] = useState<ScheduledFocusTask[]>([])
+  const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
+  const [progressedSessionTasks, setProgressedSessionTasks] = useState<Set<number>>(() => new Set())
+  const [sessionDurationMinutes, setSessionDurationMinutes] = useState(25)
+  const completedAllSessionTasks = sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
+
+  const resetFocusSession = () => {
+    setIsRunning(false)
+    setIsSessionActive(false)
+    setSecondsLeft(25 * 60)
+    setSessionDurationMinutes(25)
+    setSessionTasks([])
+    setCompletedSessionTasks(new Set())
+    setProgressedSessionTasks(new Set())
+    onSessionChange(false)
+  }
+
+  useEffect(() => {
+    if (!isSessionActive || !isRunning) return
+    const interval = window.setInterval(() => setSecondsLeft((value) => value - 1), 1000)
+    return () => window.clearInterval(interval)
+  }, [isRunning, isSessionActive])
+
+  useEffect(() => {
+    if (isSessionActive && (secondsLeft <= 0 || completedAllSessionTasks)) resetFocusSession()
+  }, [completedAllSessionTasks, isSessionActive, resetFocusSession, secondsLeft])
+
+  const addFocusTask = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const title = newTaskTitle.trim()
+    if (!title) return
+    onFocusTasksChange((tasks) => [...tasks, { id: nextTaskId, title, estimateMinutes: null, dueDate: '', spentMinutes: 0 }])
+    onNextTaskIdChange((id) => id + 1)
+    setNewTaskTitle('')
+  }
+
+  const saveFocusTask = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const title = editingTaskTitle.trim()
+    const estimateMinutes = editingTaskEstimate ? Number(editingTaskEstimate) : null
+    if (editingTaskId === null || !title) return
+    if (estimateMinutes !== null && (!Number.isInteger(estimateMinutes) || estimateMinutes < 1 || estimateMinutes > 999)) return
+    onFocusTasksChange((tasks) => tasks.map((task) => (
+      task.id === editingTaskId ? { ...task, title, estimateMinutes, dueDate: editingTaskDueDate } : task
+    )))
+    setEditingTaskId(null)
+    setEditingTaskTitle('')
+    setEditingTaskEstimate('')
+    setEditingTaskDueDate('')
+  }
+
+  const startFocusSession = () => {
+    const plan = createFocusPlan(prioritizeFocusTasks(focusTasks), Math.min(120, Math.max(15, sessionLengthMinutes))).filter((task) => task.scheduledMinutes > 0)
+    const duration = plan.reduce((total, task) => total + task.scheduledMinutes, 0)
+
+    setSessionTasks(plan)
+    setCompletedSessionTasks(new Set())
+    setProgressedSessionTasks(new Set())
+    setSessionDurationMinutes(duration)
+    setSecondsLeft(duration * 60)
+    setIsRunning(true)
+    setIsSessionActive(true)
+    onSessionChange(true)
+  }
+
+  const toggleSessionTask = (task: ScheduledFocusTask) => {
+    const isProgressed = progressedSessionTasks.has(task.id)
+    const completesTask = task.scheduledMinutes >= taskMinutes(task)
+    onTaskToggle(task.id, !isProgressed)
+    setProgressedSessionTasks((current) => {
+      const next = new Set(current)
+      if (isProgressed) next.delete(task.id)
+      else next.add(task.id)
+      return next
+    })
+    if (completesTask) {
+      setCompletedSessionTasks((current) => {
+        const next = new Set(current)
+        if (isProgressed) next.delete(task.id)
+        else next.add(task.id)
+        return next
+      })
+    }
+    onFocusTasksChange((tasks) => (
+      isProgressed
+        ? (tasks.some((plannerTask) => plannerTask.id === task.id)
+            ? tasks.map((plannerTask) => plannerTask.id === task.id ? task : plannerTask)
+            : [...tasks, task].sort((a, b) => a.id - b.id))
+        : completesTask
+          ? tasks.filter((plannerTask) => plannerTask.id !== task.id)
+          : tasks.map((plannerTask) => (
+              plannerTask.id === task.id
+                ? {
+                    ...plannerTask,
+                    estimateMinutes: Math.max(taskMinutes(plannerTask) - task.scheduledMinutes, 0),
+                    spentMinutes: plannerTask.spentMinutes + task.scheduledMinutes,
+                  }
+                : plannerTask
+            ))
+    ))
+  }
+
+  const formattedTime = `${String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:${String(secondsLeft % 60).padStart(2, '0')}`
+  const weeklyData = [
+    { day: 'Mon', minutes: 82 },
+    { day: 'Tue', minutes: 50 },
+    { day: 'Wed', minutes: 96 },
+    { day: 'Thu', minutes: 65 },
+    { day: 'Fri', minutes: 112 },
+    { day: 'Sat', minutes: 38 },
+    { day: 'Sun', minutes: 74 },
+  ]
+
+  return (
+    <section className="focus-page">
+      <div className="focus-heading">
+        <h2>Focus</h2>
+        {!isSessionActive && (
+          <button className="start-focus-button focus-page-start" onClick={startFocusSession} type="button">
+            <Icon name="play" size={19} />
+            Start focus
+          </button>
+        )}
+      </div>
+
+      <div className={`focus-layout${isSessionActive ? ' session-active' : ' session-ready'}`}>
+        {isSessionActive && <section className="timer-card session-active">
+          <div className="focus-active-session">
+            <div className="timer-card-top">
+              <span className="timer-status"><i className={isRunning ? 'live' : ''} />{secondsLeft <= 0 ? 'Focus session complete' : 'Focus session in progress'}</span>
+              <button aria-label="Reset focus session" className="session-reset-button" onClick={resetFocusSession} title="Return to focus setup" type="button"><Icon name="reset" size={15} /></button>
+            </div>
+            <div className="focus-dial" style={{ '--timer-progress': `${Math.max(((sessionDurationMinutes * 60 - secondsLeft) / (sessionDurationMinutes * 60)) * 100, 2)}%` } as React.CSSProperties}>
+              <div className="focus-dial-inner"><span>Focus time</span><strong>{formattedTime}</strong><small>{sessionTasks.length} planned tasks · {sessionDurationMinutes} min planned</small></div>
+            </div>
+            {pausedApps.size > 0 && <p className="text-center text-[10px] text-cyan-100">{pausedApps.size} apps paused for focus</p>}
+          </div>
+        </section>}
+
+        <section className="task-manager-card">
+          <div className="focus-card-heading">
+            <div>
+              <h3>Focus tasks</h3>
+            </div>
+            <span className="selected-count">{focusTasks.length} tasks</span>
+          </div>
+          <p className="card-description">{isSessionActive ? `Task time is scheduled in order, up to a ${sessionLengthMinutes}-minute focus session.` : 'Set each task time to preview its planned focus progress. Tasks cannot be completed here.'}</p>
+          {!isSessionActive && <form className="task-add-form" onSubmit={addFocusTask}>
+            <label>
+              <span className="sr-only">New focus task</span>
+              <input
+                maxLength={100}
+                onChange={(event) => setNewTaskTitle(event.target.value)}
+                placeholder="Add a task for this session"
+                value={newTaskTitle}
+              />
+            </label>
+            <button disabled={!newTaskTitle.trim()} type="submit">Add task</button>
+          </form>}
+          <div className="focus-task-list">
+            {(isSessionActive ? sessionTasks : focusTasks).length === 0 ? (
+              <p className="focus-task-empty">No tasks yet. Add one above to shape your session.</p>
+            ) : (isSessionActive ? sessionTasks : focusTasks).map((task) =>
+              isSessionActive ? (
+                <label className={`session-task-row${progressedSessionTasks.has(task.id) ? ' logged' : ''}${completedSessionTasks.has(task.id) ? ' completed' : ''}`} key={task.id}>
+                  <input checked={progressedSessionTasks.has(task.id)} onChange={() => toggleSessionTask(task as ScheduledFocusTask)} type="checkbox" />
+                  <span className="session-task-check"><Icon name="checkmark" size={14} /></span>
+                  <span><strong>{task.title}</strong><small>{sessionTaskScheduleLabel(task as ScheduledFocusTask)}</small></span>
+                </label>
+              ) : (
+              editingTaskId === task.id ? (
+                <form className="focus-task-edit" key={task.id} onSubmit={saveFocusTask}>
+                  <label className="task-title-field">
+                    <span className="sr-only">Edit task</span>
+                    <input autoFocus maxLength={100} onChange={(event) => setEditingTaskTitle(event.target.value)} value={editingTaskTitle} />
+                  </label>
+                  <div className="task-edit-details">
+                    <label>
+                      <span>Time estimate</span>
+                      <span className="time-estimate-input">
+                        <input aria-label="Time estimate in minutes" inputMode="numeric" max="999" min="1" onChange={(event) => setEditingTaskEstimate(event.target.value)} placeholder="0" type="number" value={editingTaskEstimate} />
+                        <b>min</b>
+                      </span>
+                    </label>
+                    <label>
+                      <span>Due date</span>
+                      <input onChange={(event) => setEditingTaskDueDate(event.target.value)} type="date" value={editingTaskDueDate} />
+                    </label>
+                  </div>
+                  <div className="task-edit-actions">
+                    <button disabled={!editingTaskTitle.trim()} type="submit">Save</button>
+                    <button onClick={() => setEditingTaskId(null)} type="button">Cancel</button>
+                  </div>
+                </form>
+              ) : (
+                <article className="focus-task-row" key={task.id}>
+                  <span>{String(task.id).padStart(2, '0')}</span>
+                  <div className="focus-task-copy">
+                    <strong>{task.title}</strong>
+                    <small>{task.estimateMinutes ? `${task.estimateMinutes} min` : 'No estimate'} · {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}</small>
+                    <span className="task-plan-progress">
+                      <i aria-label={`${task.spentMinutes} of ${totalTaskMinutes(task)} minutes complete`} role="progressbar" style={{ '--task-plan-progress': `${task.spentMinutes / totalTaskMinutes(task) * 100}%` } as React.CSSProperties} />
+                    </span>
+                  </div>
+                  <div>
+                    <button onClick={() => { setEditingTaskId(task.id); setEditingTaskTitle(task.title); setEditingTaskEstimate(task.estimateMinutes?.toString() ?? ''); setEditingTaskDueDate(task.dueDate) }} type="button">Edit</button>
+                    <button onClick={() => onFocusTasksChange((tasks) => tasks.filter((item) => item.id !== task.id))} type="button">Remove</button>
+                  </div>
+                </article>
+              )),
+            )}
+          </div>
+        </section>
+      </div>
+
+      {!isSessionActive && <section className="focus-report">
+        <div className="report-heading">
+          <div>
+            <h3>Focus report</h3>
+          </div>
+          <div className="report-tabs">
+            {(['Daily', 'Weekly'] as const).map((view) => (
+              <button
+                type="button"
+                className={reportView === view ? 'active' : ''}
+                onClick={() => setReportView(view)}
+                key={view}
+              >
+                {view}
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="report-content">
+          <div className="report-summary">
+            <span>{reportView === 'Weekly' ? 'This week' : 'Today'}</span>
+            <strong>{reportView === 'Weekly' ? '8h 37m' : '1h 14m'}</strong>
+            <p>
+              <b>↑ 18%</b> {reportView === 'Weekly' ? 'from last week' : 'from your baseline'}
+            </p>
+          </div>
+          <div className="focus-chart" aria-label={`${reportView} focus time chart`}>
+            {(reportView === 'Weekly'
+              ? weeklyData
+              : weeklyData
+                  .slice(0, 5)
+                  .map((item, index) => ({ day: `${9 + index * 2}:00`, minutes: item.minutes }))
+            ).map((item) => (
+              <div className="focus-chart-column" key={item.day}>
+                <span className="chart-value">{item.minutes}m</span>
+                <div>
+                  <i style={{ height: `${Math.max(18, (item.minutes / 112) * 100)}%` }} />
+                </div>
+                <small>{item.day}</small>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>}
+
+    </section>
+  )
+}
+
+function UsageContent() {
+  const [isUsageExpanded, setIsUsageExpanded] = useState(false)
+
+  const expandUsage = () => {
+    setIsUsageExpanded(true)
+    window.setTimeout(() => {
+      document.getElementById('usage-and-limits')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 0)
+  }
+
+  const collapseUsage = () => {
+    setIsUsageExpanded(false)
+    window.setTimeout(() => {
+      document.getElementById('total-screen-time')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 0)
+  }
+
+  return (
+    <section className="home-usage">
+      <div
+        className="usage-summary"
+        id="total-screen-time"
+        role="button"
+        tabIndex={0}
+        aria-expanded={isUsageExpanded}
+        onClick={expandUsage}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            expandUsage()
+          }
+        }}
+        style={{ cursor: 'pointer' }}
+      >
+        <div className="usage-total">
+          <span className="summary-label">Total screen time</span>
+          <strong>
+            4<span>h</span> 37<span>m</span>
+          </strong>
+          <p>
+            <span>
+              <Icon name="arrow-down" size={14} /> 18%
+            </span>{' '}
+            from your daily average
+          </p>
+        </div>
+        <div className="daily-goal">
+          <div className="goal-ring">
+            <div>
+              <strong>69%</strong>
+              <span>of limit</span>
+            </div>
+          </div>
+          <div>
+            <span className="summary-label">Daily limit</span>
+            <strong>6h 30m</strong>
+            <small>1h 53m remaining</small>
+          </div>
+        </div>
+        <div className="usage-bars" aria-label="Hourly usage chart">
+          {[18, 35, 28, 55, 42, 72, 94, 68, 48, 24, 15, 9].map((height, index) => (
+            <span
+              key={index}
+              style={{ height: `${height}%` }}
+              className={index === 6 ? 'peak' : ''}
+            />
+          ))}
+          <div className="chart-times">
+            <span>6am</span>
+            <span>12pm</span>
+            <span>6pm</span>
+          </div>
+        </div>
+        {!isUsageExpanded && (
+          <div
+            style={{
+              gridColumn: '1 / -1',
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              fontSize: '0.85rem',
+              opacity: 0.75,
+            }}
+          >
+            <Icon name="arrow-down" size={14} />
+            <span>Click to expand</span>
+          </div>
+        )}
+      </div>
+
+      {isUsageExpanded && <section className="app-breakdown" id="usage-and-limits">
+        <div className="breakdown-heading">
+          <div>
+            <span className="eyebrow">Usage &amp; daily limits</span>
+            <h3>Your apps</h3>
+          </div>
+          <span>Today · 6 apps</span>
+        </div>
+        <div className="usage-list">
+          {appUsage.map((app, index) => {
+            const limit = [90, 60, 60, 60, 45, 30][index]
+            const percentage = Math.round((app.minutes / limit) * 100)
+            const exceeded = percentage > 100
+            const weeklyMinutes = Math.round(app.minutes * 5.4)
+            const weeklyTime = `${Math.floor(weeklyMinutes / 60)}h ${weeklyMinutes % 60}m`
+            const reportId = `usage-report-${app.name.toLowerCase()}`
+
+            return (
+              <div className="usage-entry" key={app.name}>
+                <button
+                  className={`usage-row ${exceeded ? 'limit-exceeded' : ''}`}
+                  type="button"
+                  onClick={() =>
+                    (document.getElementById(reportId) as HTMLDialogElement)?.showModal()
+                  }
+                  aria-haspopup="dialog"
+                >
+                  <span className="usage-rank">{index + 1}</span>
+                  <span className="app-icon" style={{ background: app.color }}>
+                    {app.mark}
+                  </span>
+                  <span className="app-details">
+                    <span className="app-title-line">
+                      <strong>{app.name}</strong>
+                      <span className="usage-percentage">{percentage}% used</span>
+                    </span>
+                    <span className="usage-meta">
+                      <small>
+                        {app.time} used · {limit}m limit
+                      </small>
+                      {exceeded && <span className="warning-label">Limit exceeded</span>}
+                    </span>
+                    <span className="app-track">
+                      <span
+                        style={{
+                          width: `${Math.min(percentage, 100)}%`,
+                          background: exceeded ? '#e45d5d' : app.color,
+                        }}
+                      />
+                    </span>
+                  </span>
+                  <span className="usage-chevron">
+                    <Icon name="chevron" size={17} />
+                  </span>
+                </button>
+
+                <dialog className="usage-report" id={reportId}>
+                  <div className="report-top">
+                    <span className="app-icon" style={{ background: app.color }}>
+                      {app.mark}
+                    </span>
+                    <div>
+                      <span className="eyebrow">Weekly usage report</span>
+                      <h3>{app.name}</h3>
+                    </div>
+                    <form method="dialog">
+                      <button type="submit" aria-label="Close report">
+                        Close
+                      </button>
+                    </form>
+                  </div>
+                  <div className="report-summary">
+                    <div>
+                      <span>This week</span>
+                      <strong>{weeklyTime}</strong>
+                    </div>
+                    <div>
+                      <span>Daily average</span>
+                      <strong>{Math.floor(weeklyMinutes / 7)}m</strong>
+                    </div>
+                    <div>
+                      <span>Daily limit</span>
+                      <strong>{limit}m</strong>
+                    </div>
+                  </div>
+                  <div
+                    className="weekly-chart"
+                    aria-label={`${app.name} usage over the last seven days`}
+                  >
+                    {[62, 84, 55, 92, 73, 100, percentage].map((value, day) => (
+                      <span key={day}>
+                        <i
+                          style={{
+                            height: `${Math.min(value, 100)}%`,
+                            background: exceeded && day === 6 ? '#e45d5d' : app.color,
+                          }}
+                        />
+                        <small>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][day]}</small>
+                      </span>
+                    ))}
+                  </div>
+                  <div className={`report-guidance ${exceeded ? 'needs-attention' : 'has-room'}`}>
+                    <strong>
+                      {exceeded ? 'A little less tomorrow' : 'You have room left today'}
+                    </strong>
+                    <p>
+                      {exceeded
+                        ? `You are ${percentage - 100}% over your ${limit}-minute limit. Try moving ${app.name} off your home screen and scheduling one intentional check-in.`
+                        : `You still have ${Math.max(limit - app.minutes, 0)} minutes available. Use them freely, or save that time for later today.`}
+                    </p>
+                  </div>
+                </dialog>
+              </div>
+            )
+          })}
+        </div>
+        <button className="usage-expand-button usage-collapse-button" onClick={collapseUsage} type="button"><Icon name="chevron" size={14} /> Collapse</button>
+      </section>}
+    </section>
+  )
+}
+
+export default function App({
+  socialData,
+  initialDarkMode = false,
+}: {
+  socialData: SocialData
+  initialDarkMode?: boolean
+}) {
+  const hasLoadedLocalState = useRef(false)
+  const [activeNav, setActiveNav] = useState('Home')
+  const [challengeStarted, setChallengeStarted] = useState(false)
+  const [rewardsOpen, setRewardsOpen] = useState(false)
+  const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
+  const [icebergOpen, setIcebergOpen] = useState(false)
+  const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [notifications, setNotifications] = useState<AppNotification[]>([
+    {
+      id: 'notif-stole-1',
+      type: 'stole',
+      friendName: 'Maya Chen',
+      penguinName: 'Pippin',
+      createdAt: 'Just now',
+    },
+    {
+      id: 'notif-review-1',
+      type: 'review',
+      taskName: 'Linear Algebra Problem Set',
+      createdAt: '5m ago',
+    },
+  ])
+  const [currentUser, setCurrentUser] = useState<SocialUser>(() => socialData.currentUser ?? DEFAULT_CURRENT_USER)
+  const [focusTasks, setFocusTasks] = useState<FocusTask[]>(INITIAL_FOCUS_TASKS)
+  const [nextTaskId, setNextTaskId] = useState(INITIAL_FOCUS_TASKS.length + 1)
+  const [darkMode, setDarkMode] = useState(initialDarkMode)
+  const [pengies, setPengies] = useState(3240)
+  const [nextPayout, setNextPayout] = useState(PENGIES_INTERVAL)
+  const [currentTime, setCurrentTime] = useState(0)
+  const [isFocusSessionActive, setIsFocusSessionActive] = useState(false)
+  const [dailyStudyHours, setDailyStudyHours] = useState(4)
+  const [studyLengthMinutes, setStudyLengthMinutes] = useState(60)
+  const [pausedApps, setPausedApps] = useState<Set<string>>(() => new Set(['Instagram', 'TikTok', 'Discord']))
+
+  useEffect(() => {
+    const storedState = loadLocalUserState()
+    const legacyPengies = Number(localStorage.getItem('glacier-pengies'))
+    const storedPengies = Number.isFinite(legacyPengies) && legacyPengies > 0
+      ? legacyPengies
+      : storedState.currentUser.pengies
+    const initialNow = Date.now()
+    const storedNextPayout =
+      Number(localStorage.getItem('glacier-next-payout')) || initialNow + PENGIES_INTERVAL
+
+    setCurrentUser({ ...storedState.currentUser, pengies: storedPengies })
+    setDailyStudyHours(storedState.dailyStudyHours)
+    setStudyLengthMinutes(storedState.studyLengthMinutes)
+    setPausedApps(new Set(storedState.pausedApps))
+    setCompletedTasks(new Set(storedState.completedTasks))
+    setFocusTasks(storedState.focusTasks)
+    setNextTaskId(storedState.nextTaskId)
+    setDarkMode(storedState.darkMode || document.cookie.includes('glacier_theme=dark'))
+    setPengies(storedPengies)
+    setNextPayout(storedNextPayout)
+    setCurrentTime(initialNow)
+    hasLoadedLocalState.current = true
+
+    const refreshIncome = () => {
+      const now = Date.now()
+      setCurrentTime(now)
+      setNextPayout((scheduledPayout) => {
+        if (now < scheduledPayout) return scheduledPayout
+        const completedCycles = Math.floor((now - scheduledPayout) / PENGIES_INTERVAL) + 1
+        const newPayout = scheduledPayout + completedCycles * PENGIES_INTERVAL
+        setPengies((balance) => {
+          const newBalance = balance + completedCycles * PENGIES_PAYOUT
+          localStorage.setItem('glacier-pengies', String(newBalance))
+          return newBalance
+        })
+        localStorage.setItem('glacier-next-payout', String(newPayout))
+        return newPayout
+      })
+    }
+
+    refreshIncome()
+    const interval = window.setInterval(refreshIncome, 60_000)
+    return () => window.clearInterval(interval)
+  }, [])
+
+  useEffect(() => {
+    if (!hasLoadedLocalState.current) return
+    saveLocalUserState({
+      currentUser: { ...currentUser, pengies },
+      dailyStudyHours,
+      studyLengthMinutes,
+      pausedApps: [...pausedApps],
+      completedTasks: [...completedTasks],
+      focusTasks,
+      nextTaskId,
+      darkMode,
+    })
+    localStorage.setItem('glacier-pengies', String(pengies))
+  }, [completedTasks, currentUser, dailyStudyHours, darkMode, focusTasks, nextTaskId, pausedApps, pengies, studyLengthMinutes])
+
+  const payoutMinutes = Math.max(0, Math.ceil((nextPayout - currentTime) / 60_000))
+  const payoutLabel = `${Math.floor(payoutMinutes / 60)}h ${payoutMinutes % 60}m`
+  const toggleTask = (taskNumber: number) => {
+    setCompletedTasks((current) => {
+      const next = new Set(current)
+      if (next.has(taskNumber)) next.delete(taskNumber)
+      else next.add(taskNumber)
+      return next
+    })
+  }
+
+  const activeStoleNotification = notifications.find(
+    (item): item is Extract<AppNotification, { type: 'stole' }> => item.type === 'stole'
+  )
+  const pendingTheft = activeStoleNotification
+    ? {
+        notificationId: activeStoleNotification.id,
+        friendName: activeStoleNotification.friendName,
+        penguinName: activeStoleNotification.penguinName,
+      }
+    : null
+
+  const handleDismissNotification = (id: string) => {
+    setNotifications((current) => current.filter((item) => item.id !== id))
+  }
+
+  if (icebergOpen) {
+    return (
+      <main className={darkMode ? 'dark-mode' : ''}>
+        <IcebergFullscreen
+          penguins={MY_PENGUIN_COLLECTION}
+          darkMode={darkMode}
+          onClose={() => setIcebergOpen(false)}
+          pendingTheft={pendingTheft}
+          onTheftAnimationComplete={handleDismissNotification}
+        />
+      </main>
+    )
+  }
+
+  return (
+    <main className={`app-shell ${darkMode ? 'dark-mode' : ''}`}>
+      <div className="ambient ambient-one" />
+      <div className="ambient ambient-two" />
+
+      <section className="dashboard">
+        <header className="topbar">
+          <div className="brand">
+            <div className="brand-mark">
+              <span />
+              <span />
+              <span />
+            </div>
+            <div>
+              <h1>Glacier</h1>
+              <p>Stay focused. Make time count.</p>
+            </div>
+          </div>
+          <div className="topbar-actions relative">
+            <button
+              className="icon-button theme-toggle"
+              type="button"
+              aria-label={darkMode ? 'Use light mode' : 'Use dark mode'}
+              aria-pressed={darkMode}
+              onClick={() =>
+                setDarkMode((current) => {
+                  const next = !current
+                  document.cookie = `glacier_theme=${next ? 'dark' : 'light'}; path=/; max-age=31536000; SameSite=Lax`
+                  return next
+                })
+              }
+            >
+              <Icon name={darkMode ? 'sun' : 'moon'} size={21} />
+            </button>
+            <button
+              className="icon-button notification"
+              type="button"
+              aria-label="Notifications"
+              aria-expanded={notificationsOpen}
+              aria-haspopup="dialog"
+              onClick={() => setNotificationsOpen((current) => !current)}
+            >
+              <Icon name="bell" />
+              {notifications.length > 0 && <span />}
+            </button>
+            {notificationsOpen && (
+              <NotificationsPopover
+                notifications={notifications}
+                darkMode={darkMode}
+                onClose={() => setNotificationsOpen(false)}
+                onSelectStoleNotification={() => {
+                  setNotificationsOpen(false)
+                  setIcebergOpen(true)
+                }}
+                onDismissNotification={handleDismissNotification}
+                onClearAll={() => setNotifications([])}
+              />
+            )}
+          </div>
+        </header>
+
+        {activeNav === 'Focus' ? (
+          <FocusPage
+            focusTasks={focusTasks}
+            nextTaskId={nextTaskId}
+            onFocusTasksChange={setFocusTasks}
+            onNextTaskIdChange={setNextTaskId}
+            onSessionChange={setIsFocusSessionActive}
+            onTaskToggle={(taskId, completed) => {
+              const taskNumber = taskId <= TOTAL_DAILY_TASKS ? taskId : ((taskId - 1) % TOTAL_DAILY_TASKS) + 1
+              setCompletedTasks((current) => {
+                const next = new Set(current)
+                if (completed) next.add(taskNumber)
+                else next.delete(taskNumber)
+                return next
+              })
+            }}
+            pausedApps={pausedApps}
+            sessionLengthMinutes={studyLengthMinutes}
+          />
+        ) : activeNav === 'Profile' ? (
+          <SettingsPage
+            dailyStudyHours={dailyStudyHours}
+            data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
+            onDailyStudyHoursChange={setDailyStudyHours}
+            onProfileChange={(updates) =>
+              setCurrentUser((prev) => ({ ...prev, ...updates }))
+            }
+            onStudyLengthChange={setStudyLengthMinutes}
+            onPausedAppsChange={setPausedApps}
+            pausedApps={pausedApps}
+            studyLengthMinutes={studyLengthMinutes}
+          />
+        ) : (
+          <>
+            <section id="penguin-stage" className="penguin-stage">
+              <ThreeGlacierScene />
+              <div className="level-card colony-level-card">
+                <div className="level-top">
+                  <div className="crystal-badge">
+                    <Image src="/coin.svg" alt="" width={28} height={28} />
+                  </div>
+                  <div>
+                    <span className="label">Pengies balance</span>
+                    <strong>
+                      {pengies.toLocaleString()} <small>Pengies</small>
+                    </strong>
+                  </div>
+                  <span className="income-rate">
+                    +{PENGIES_PAYOUT}
+                    <small>every 2h</small>
+                  </span>
+                </div>
+                <div className="pengies-cycle">
+                  <div>
+                    <span>Next payout</span>
+                    <strong>{payoutLabel}</strong>
+                  </div>
+                  <div className="progress-track">
+                    <span
+                      style={{
+                        width: `${Math.min(100, Math.max(0, ((PENGIES_INTERVAL - (nextPayout - currentTime)) / PENGIES_INTERVAL) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <section className="quick-actions" aria-label="Quick actions">
+              {[
+                ['check', 'Tasks for today', `${Math.max(TOTAL_DAILY_TASKS - completedTasks.size, 0)} ready`],
+              ].map(([icon, title, caption]) => (
+                <button
+                  className="quick-card quick-card-grid"
+                  key={title}
+                  onClick={() => {
+                    if (title === 'Tasks for today') {
+                      setRewardsOpen(true)
+                    }
+                  }}
+                  aria-expanded={title === 'Tasks for today' ? rewardsOpen : undefined}
+                  aria-haspopup={title === 'Tasks for today' ? 'dialog' : undefined}
+                >
+                  <span className="quick-icon">
+                    <Icon name={icon as IconName} size={27} />
+                  </span>
+                  <span>
+                    <strong>{title}</strong>
+                    <small>{caption}</small>
+                  </span>
+                  <Icon name="chevron" size={15} />
+                </button>
+              ))}
+            </section>
+
+            {rewardsOpen &&
+              createPortal(
+                  <div
+                    className={`fixed inset-0 z-[100] grid place-items-center bg-[#102d3b]/35 p-5 backdrop-blur-sm ${darkMode ? 'dark-mode' : ''}`}
+                  onMouseDown={(event) => {
+                    if (event.target === event.currentTarget) setRewardsOpen(false)
+                  }}
+                  role="presentation"
+                >
+                  <section
+                    aria-labelledby="rewards-title"
+                    aria-modal="true"
+                    className={`relative min-h-[min(480px,70vh)] w-full max-w-2xl rounded-[36px] border ${darkMode ? 'border-[var(--line)]' : 'border-white/80'} bg-[var(--card)] p-7 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)] after:absolute after:-bottom-5 after:left-16 after:size-12 after:rotate-45 after:rounded-br-xl after:bg-[var(--card)] sm:p-10`}
+                    role="dialog"
+                  >
+                    <div className="relative z-10 flex items-center justify-between gap-5 border-b border-[var(--line)] pb-5">
+                      <h2
+                        className="font-[Manrope] text-3xl font-extrabold tracking-[-.04em]"
+                        id="rewards-title"
+                      >
+                        Current Tasks
+                      </h2>
+                      <button
+                        aria-label="Close Current Tasks"
+                        className="grid size-11 place-items-center rounded-2xl border border-[var(--line)] bg-[var(--ice)] text-xl text-[var(--muted)] transition hover:scale-105 hover:text-[var(--ink)]"
+                        onClick={() => setRewardsOpen(false)}
+                        type="button"
+                      >
+                        ×
+                      </button>
+                    </div>
+                    <div className="relative z-10 mt-6">
+                      <TaskChecklist completedTasks={completedTasks} onToggleTask={toggleTask} />
+                    </div>
+                  </section>
+                </div>,
+                document.body,
+              )}
+
+            <div className="content-grid">
+              <section className="panel streak-panel">
+                <div className="panel-heading">
+                  <span className="heading-icon warm">
+                    <Icon name="flame" size={22} />
+                  </span>
+                  <h3>Daily task streak</h3>
+                  <span className="streak-days">5 days</span>
+                </div>
+                <div className="mini-track streak-track">
+                  <span style={{ width: '72%' }} />
+                </div>
+              </section>
+
+            </div>
+
+            <WeeklyLeaderboard data={{ ...socialData, currentUser: { ...currentUser, pengies } }} />
+
+            <UsageContent />
+          </>
+        )}
+      </section>
+
+      <nav className="bottom-nav" aria-label="Main navigation">
+        {[
+          navItems[0],
+          { label: 'Focus', icon: 'timer' as IconName },
+          { label: 'Profile', icon: 'user' as IconName },
+        ].map((item) => (
+          <button
+            key={item.label}
+            className={activeNav === item.label ? 'active' : ''}
+            disabled={isFocusSessionActive && item.label !== 'Focus'}
+            onClick={() => {
+              if (!isFocusSessionActive || item.label === 'Focus') setActiveNav(item.label)
+            }}
+          >
+            <Icon name={item.label === 'Tasks' ? 'check' : item.icon} size={23} />
+            <span>{item.label}</span>
+          </button>
+        ))}
+      </nav>
+    </main>
+  )
+}
