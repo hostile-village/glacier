@@ -15,6 +15,7 @@ import {
   type FocusTask,
 } from '@/lib/local-profile'
 import type { SocialData, SocialUser } from '@/lib/social-types'
+import { getItem, setItem } from '@/lib/storage'
 
 type IconName =
   | 'home'
@@ -1103,28 +1104,7 @@ export default function App({
   const [pausedApps, setPausedApps] = useState<Set<string>>(() => new Set(['Instagram', 'TikTok', 'Discord']))
 
   useEffect(() => {
-    const storedState = loadLocalUserState()
-    const legacyPengies = Number(localStorage.getItem('glacier-pengies'))
-    const storedPengies = Number.isFinite(legacyPengies) && legacyPengies > 0
-      ? legacyPengies
-      : storedState.currentUser.pengies
-    const initialNow = Date.now()
-    const storedNextPayout =
-      Number(localStorage.getItem('glacier-next-payout')) || initialNow + PENGIES_INTERVAL
-
-    setCurrentUser({ ...storedState.currentUser, pengies: storedPengies })
-    setDailyStudyHours(storedState.dailyStudyHours)
-    setStudyLengthMinutes(storedState.studyLengthMinutes)
-    setPausedApps(new Set(storedState.pausedApps))
-    setCompletedTasks(new Set(storedState.completedTasks))
-    setFocusTasks(storedState.focusTasks)
-    setNextTaskId(storedState.nextTaskId)
-    setDarkMode(storedState.darkMode || document.cookie.includes('glacier_theme=dark'))
-    setPengies(storedPengies)
-    setNextPayout(storedNextPayout)
-    setCurrentTime(initialNow)
-    hasLoadedLocalState.current = true
-
+    let cancelled = false
     const refreshIncome = () => {
       const now = Date.now()
       setCurrentTime(now)
@@ -1132,35 +1112,60 @@ export default function App({
         if (now < scheduledPayout) return scheduledPayout
         const completedCycles = Math.floor((now - scheduledPayout) / PENGIES_INTERVAL) + 1
         const newPayout = scheduledPayout + completedCycles * PENGIES_INTERVAL
-        setPengies((balance) => {
-          const newBalance = balance + completedCycles * PENGIES_PAYOUT
-          localStorage.setItem('glacier-pengies', String(newBalance))
-          return newBalance
-        })
-        localStorage.setItem('glacier-next-payout', String(newPayout))
+        setPengies((balance) => balance + completedCycles * PENGIES_PAYOUT)
         return newPayout
       })
     }
 
-    refreshIncome()
+    void (async () => {
+      const storedState = await loadLocalUserState()
+      if (cancelled) return
+      const legacyPengies = Number(await getItem('glacier-pengies'))
+      const storedPengies = Number.isFinite(legacyPengies) && legacyPengies > 0
+        ? legacyPengies
+        : storedState.currentUser.pengies
+      const initialNow = Date.now()
+      const storedNextPayout =
+        Number(await getItem('glacier-next-payout')) || initialNow + PENGIES_INTERVAL
+
+      setCurrentUser({ ...storedState.currentUser, pengies: storedPengies })
+      setDailyStudyHours(storedState.dailyStudyHours)
+      setStudyLengthMinutes(storedState.studyLengthMinutes)
+      setPausedApps(new Set(storedState.pausedApps))
+      setCompletedTasks(new Set(storedState.completedTasks))
+      setFocusTasks(storedState.focusTasks)
+      setNextTaskId(storedState.nextTaskId)
+      setDarkMode(storedState.darkMode || document.cookie.includes('glacier_theme=dark'))
+      setPengies(storedPengies)
+      setNextPayout(storedNextPayout)
+      setCurrentTime(initialNow)
+      hasLoadedLocalState.current = true
+    })()
+
     const interval = window.setInterval(refreshIncome, 60_000)
-    return () => window.clearInterval(interval)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
   }, [])
 
   useEffect(() => {
     if (!hasLoadedLocalState.current) return
-    saveLocalUserState({
-      currentUser: { ...currentUser, pengies },
-      dailyStudyHours,
-      studyLengthMinutes,
-      pausedApps: [...pausedApps],
-      completedTasks: [...completedTasks],
-      focusTasks,
-      nextTaskId,
-      darkMode,
-    })
-    localStorage.setItem('glacier-pengies', String(pengies))
-  }, [completedTasks, currentUser, dailyStudyHours, darkMode, focusTasks, nextTaskId, pausedApps, pengies, studyLengthMinutes])
+    void (async () => {
+      await saveLocalUserState({
+        currentUser: { ...currentUser, pengies },
+        dailyStudyHours,
+        studyLengthMinutes,
+        pausedApps: [...pausedApps],
+        completedTasks: [...completedTasks],
+        focusTasks,
+        nextTaskId,
+        darkMode,
+      })
+      await setItem('glacier-pengies', String(pengies))
+      await setItem('glacier-next-payout', String(nextPayout))
+    })()
+  }, [completedTasks, currentUser, dailyStudyHours, darkMode, focusTasks, nextPayout, nextTaskId, pausedApps, pengies, studyLengthMinutes])
 
   const payoutMinutes = Math.max(0, Math.ceil((nextPayout - currentTime) / 60_000))
   const payoutLabel = `${Math.floor(payoutMinutes / 60)}h ${payoutMinutes % 60}m`
