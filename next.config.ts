@@ -18,14 +18,14 @@ const nextConfig: NextConfig = {
   turbopack: {
     root: path.resolve(dirname),
   },
-  output: 'standalone',
+  output: 'export',
+  images: {
+    unoptimized: true,
+  },
   typescript: {
     ignoreBuildErrors: true,
   },
   enablePrerenderSourceMaps: false,
-  experimental: {
-    cpus: 2,
-  },
   env: {
     NEXT_PUBLIC_SITE_URL: 'http://localhost:3000',
   },
