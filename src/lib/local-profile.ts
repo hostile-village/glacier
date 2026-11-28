@@ -1,4 +1,5 @@
 import type { FriendView, SocialData, SocialUser } from '@/lib/social-types'
+import { getItem, setItem } from '@/lib/storage'
 
 export type FocusTask = {
   id: number
@@ -119,11 +120,11 @@ export const LOCAL_USER_STORAGE_KEY = 'glacier_user_data_v1'
 
 const VALID_AVATAR_COLORS = new Set(['violet', 'blue', 'coral', 'green', 'gold'])
 
-export function loadLocalUserState(): LocalUserState {
+export async function loadLocalUserState(): Promise<LocalUserState> {
   if (typeof window === 'undefined') return DEFAULT_LOCAL_USER_STATE
 
   try {
-    const raw = window.localStorage.getItem(LOCAL_USER_STORAGE_KEY)
+    const raw = await getItem(LOCAL_USER_STORAGE_KEY)
     if (!raw) return DEFAULT_LOCAL_USER_STATE
 
     const parsed = JSON.parse(raw) as Partial<LocalUserState>
@@ -209,10 +210,10 @@ export function loadLocalUserState(): LocalUserState {
   }
 }
 
-export function saveLocalUserState(state: LocalUserState): void {
+export async function saveLocalUserState(state: LocalUserState): Promise<void> {
   if (typeof window === 'undefined') return
   try {
-    window.localStorage.setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(state))
+    await setItem(LOCAL_USER_STORAGE_KEY, JSON.stringify(state))
   } catch {
     // Ignore storage access errors
   }
