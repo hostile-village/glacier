@@ -262,7 +262,14 @@
       color-mix(in srgb, var(--scene-water) 72%, transparent) 92%,
       var(--scene-water) 100%
     ),
-    linear-gradient(0deg, var(--scene-water) 0%, color-mix(in srgb, var(--scene-water) 55%, transparent) 15%, transparent 36%);
+    linear-gradient(
+      180deg,
+      var(--scene-water) 0%,
+      color-mix(in srgb, var(--scene-water) 55%, transparent) 10%,
+      transparent 24% 72%,
+      color-mix(in srgb, var(--scene-water) 65%, transparent) 88%,
+      var(--scene-water) 100%
+    );
 }
 .penguin-ice-shadow {
   position: absolute;

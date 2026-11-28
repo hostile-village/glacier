@@ -147,25 +147,46 @@ function makePenguin(index: number) {
   return { root, body, leftFoot, rightFoot, leftWing, rightWing }
 }
 
-export function ThreeGlacierScene() {
+const LIGHT_GLACIER_THEME: SkyTheme = {
+  label: 'Day · Glacial White',
+  top: '#dff3ff',
+  middle: '#f2faff',
+  horizon: '#ffffff',
+  fog: 0xf4fbff,
+  light: 0xffffff,
+  water: 0xdaf2ff,
+  night: false,
+  sun: [4, 12, 5],
+}
+
+export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) {
   const mountRef = useRef<HTMLDivElement>(null)
   const [isMaximized, setIsMaximized] = useState(false)
   const [dragHintHidden, setDragHintHidden] = useState(false)
-  const theme = useRef(getSkyTheme()).current
+  const darkTheme = useRef(getSkyTheme()).current
+  const theme = darkMode ? darkTheme : LIGHT_GLACIER_THEME
 
   useEffect(() => {
     const root = document.documentElement
-    const colors = {
-      '--scene-sky-top': theme.top,
-      '--scene-sky-middle': theme.middle,
-      '--scene-horizon': theme.horizon,
-      '--scene-water': `#${theme.water.toString(16).padStart(6, '0')}`,
-      '--scene-deep-water': theme.night ? '#071b33' : '#0d465f',
-    }
+    const colors = darkMode
+      ? {
+          '--scene-sky-top': theme.top,
+          '--scene-sky-middle': theme.middle,
+          '--scene-horizon': theme.horizon,
+          '--scene-water': '#121932',
+          '--scene-deep-water': '#0c1225',
+        }
+      : {
+          '--scene-sky-top': theme.top,
+          '--scene-sky-middle': theme.middle,
+          '--scene-horizon': theme.horizon,
+          '--scene-water': '#ffffff',
+          '--scene-deep-water': '#ffffff',
+        }
 
     Object.entries(colors).forEach(([name, value]) => root.style.setProperty(name, value))
     return () => Object.keys(colors).forEach((name) => root.style.removeProperty(name))
-  }, [theme])
+  }, [darkMode, theme])
 
   useEffect(() => {
     const mount = mountRef.current
