@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
+import { getItem } from '@/lib/storage'
 
 const DEFAULT_PAUSE_SECONDS = 2
 const STORAGE_KEY = 'glacier_pause_seconds'
@@ -15,17 +16,18 @@ function PausedScreenContent() {
   const [totalSeconds, setTotalSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(STORAGE_KEY)
-      if (saved) {
-        const parsed = Number.parseInt(saved, 10)
-        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
-          setSecondsLeft(parsed)
-          setTotalSeconds(parsed)
-        }
+    let cancelled = false
+    void (async () => {
+      const saved = await getItem(STORAGE_KEY)
+      if (cancelled || !saved) return
+      const parsed = Number.parseInt(saved, 10)
+      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
+        setSecondsLeft(parsed)
+        setTotalSeconds(parsed)
       }
-    } catch {
-      // Ignore storage access errors
+    })()
+    return () => {
+      cancelled = true
     }
   }, [])
 
