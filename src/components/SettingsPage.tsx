@@ -3,6 +3,7 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { SocialData, SocialUser } from '@/lib/social-types'
+import { getItem, setItem } from '@/lib/storage'
 
 const avatarColors: Record<string, string> = {
   violet: 'from-violet-400 to-indigo-600',
@@ -76,27 +77,24 @@ export function SettingsPage({
   const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem(PAUSE_SECONDS_STORAGE_KEY)
-      if (saved) {
-        const parsed = Number.parseInt(saved, 10)
-        if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
-          setPauseSeconds(parsed)
-        }
+    let cancelled = false
+    void (async () => {
+      const saved = await getItem(PAUSE_SECONDS_STORAGE_KEY)
+      if (cancelled || !saved) return
+      const parsed = Number.parseInt(saved, 10)
+      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
+        setPauseSeconds(parsed)
       }
-    } catch {
-      // Ignore storage access errors
+    })()
+    return () => {
+      cancelled = true
     }
   }, [])
 
   const updatePauseSeconds = (next: number) => {
     const clamped = Math.max(5, Math.min(300, next))
     setPauseSeconds(clamped)
-    try {
-      window.localStorage.setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
-    } catch {
-      // Ignore storage access errors
-    }
+    void setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
   }
 
   const studyLengthIndex = Math.max(0, studyLengthPresets.indexOf(studyLengthMinutes))
