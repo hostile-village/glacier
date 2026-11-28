@@ -8,7 +8,9 @@ export default function OnboardingQuestionsContinuePage() {
           G
         </div>
         <div className="mt-10">
-          <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-cyan-700">Step 2 of 2</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-cyan-700">
+            Step 2 of 2
+          </p>
           <h1 className="mt-3 font-[Manrope] text-3xl font-extrabold leading-tight tracking-[-.045em]">
             PERSONAL GOALS &amp; CUSTOM TASKS
           </h1>

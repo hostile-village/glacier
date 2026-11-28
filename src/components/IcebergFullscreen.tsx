@@ -29,32 +29,292 @@ const BODY_COLORS: Record<PenguinBodyTone, { coat: string; wing: string }> = {
 }
 
 export const MY_PENGUIN_COLLECTION: CollectionPenguin[] = [
-  { id: 'p-01', name: 'Boreas', role: 'Elder Navigator', daysOld: 94, pengiesRate: 28, accent: '#27a9ca', bodyTone: 'slate', accessory: 'crown', facing: 'right' },
-  { id: 'p-02', name: 'Pip', role: 'Ice Scout', daysOld: 88, pengiesRate: 26, accent: '#ef7d68', bodyTone: 'navy', accessory: 'scarf', facing: 'left' },
-  { id: 'p-03', name: 'Mochi', role: 'Deep Diver', daysOld: 82, pengiesRate: 25, accent: '#7c6cf0', bodyTone: 'slate', accessory: 'beanie', facing: 'right' },
-  { id: 'p-04', name: 'Fjord', role: 'Ridge Keeper', daysOld: 79, pengiesRate: 24, accent: '#35b89b', bodyTone: 'charcoal', accessory: 'glasses', facing: 'left' },
-  { id: 'p-05', name: 'Tundra', role: 'Snow Architect', daysOld: 75, pengiesRate: 23, accent: '#f0a24b', bodyTone: 'frost', accessory: 'earmuffs', facing: 'right' },
-  { id: 'p-06', name: 'Kip', role: 'Pebble Collector', daysOld: 71, pengiesRate: 22, accent: '#e76f8e', bodyTone: 'slate', accessory: 'bowtie', facing: 'right' },
-  { id: 'p-07', name: 'Siku', role: 'Frost Watcher', daysOld: 68, pengiesRate: 21, accent: '#209fbe', bodyTone: 'navy', accessory: 'scarf', facing: 'left' },
-  { id: 'p-08', name: 'Nori', role: 'Lantern Bearer', daysOld: 64, pengiesRate: 20, accent: '#53bd8c', bodyTone: 'charcoal', accessory: 'beanie', facing: 'left' },
-  { id: 'p-09', name: 'Lumi', role: 'Star Reader', daysOld: 60, pengiesRate: 19, accent: '#8a7cf5', bodyTone: 'frost', accessory: 'glasses', facing: 'right' },
-  { id: 'p-10', name: 'Barnaby', role: 'Timer Steward', daysOld: 57, pengiesRate: 19, accent: '#df6b57', bodyTone: 'slate', accessory: 'bowtie', facing: 'left' },
-  { id: 'p-11', name: 'Juno', role: 'Current Rider', daysOld: 53, pengiesRate: 18, accent: '#3aa6d8', bodyTone: 'navy', accessory: 'earmuffs', facing: 'right' },
-  { id: 'p-12', name: 'Clover', role: 'Drift Surveyor', daysOld: 49, pengiesRate: 17, accent: '#44b78b', bodyTone: 'slate', accessory: 'scarf', facing: 'left' },
-  { id: 'p-13', name: 'Otis', role: 'Quiet Archivist', daysOld: 45, pengiesRate: 16, accent: '#e59a3c', bodyTone: 'charcoal', accessory: 'glasses', facing: 'right' },
-  { id: 'p-14', name: 'Skye', role: 'Glacier Runner', daysOld: 42, pengiesRate: 16, accent: '#57b8d3', bodyTone: 'frost', accessory: 'beanie', facing: 'left' },
-  { id: 'p-15', name: 'Waffles', role: 'Camp Cook', daysOld: 38, pengiesRate: 15, accent: '#eb7a99', bodyTone: 'slate', accessory: 'bowtie', facing: 'right' },
-  { id: 'p-16', name: 'Nanook', role: 'Floe Mason', daysOld: 35, pengiesRate: 14, accent: '#2b93b3', bodyTone: 'navy', accessory: 'scarf', facing: 'right' },
-  { id: 'p-17', name: 'Alba', role: 'Dawn Lookout', daysOld: 31, pengiesRate: 14, accent: '#9b7ef4', bodyTone: 'frost', accessory: 'earmuffs', facing: 'left' },
-  { id: 'p-18', name: 'Pico', role: 'Chime Ringer', daysOld: 28, pengiesRate: 13, accent: '#f27861', bodyTone: 'charcoal', accessory: 'beanie', facing: 'right' },
-  { id: 'p-19', name: 'Zephyr', role: 'Breeze Spotter', daysOld: 24, pengiesRate: 12, accent: '#37b5a1', bodyTone: 'slate', accessory: 'scarf', facing: 'left' },
-  { id: 'p-20', name: 'Bramble', role: 'Cove Guardian', daysOld: 21, pengiesRate: 12, accent: '#d98c3f', bodyTone: 'navy', accessory: 'glasses', facing: 'left' },
-  { id: 'p-21', name: 'Pebble', role: 'Shoreline Forager', daysOld: 18, pengiesRate: 11, accent: '#57b8d3', bodyTone: 'slate', accessory: 'scarf', facing: 'right' },
-  { id: 'p-22', name: 'Yuki', role: 'Snowfall Counter', daysOld: 15, pengiesRate: 10, accent: '#8a7cf5', bodyTone: 'frost', accessory: 'earmuffs', facing: 'left' },
-  { id: 'p-23', name: 'Sprout', role: 'Junior Helper', daysOld: 12, pengiesRate: 10, accent: '#53bd8c', bodyTone: 'charcoal', accessory: 'beanie', facing: 'right' },
-  { id: 'p-24', name: 'Cosmo', role: 'Night Watch', daysOld: 9, pengiesRate: 9, accent: '#ef799b', bodyTone: 'navy', accessory: 'bowtie', facing: 'right' },
-  { id: 'p-25', name: 'Sunny', role: 'Ice Polisher', daysOld: 6, pengiesRate: 8, accent: '#f0a24b', bodyTone: 'slate', accessory: 'scarf', facing: 'left' },
-  { id: 'p-26', name: 'Dot', role: 'Newest Hatchling', daysOld: 2, pengiesRate: 7, accent: '#27a9ca', bodyTone: 'frost', accessory: 'beanie', facing: 'right' },
+  {
+    id: 'p-01',
+    name: 'Boreas',
+    role: 'Elder Navigator',
+    daysOld: 94,
+    pengiesRate: 28,
+    accent: '#27a9ca',
+    bodyTone: 'slate',
+    accessory: 'crown',
+    facing: 'right',
+  },
+  {
+    id: 'p-02',
+    name: 'Pip',
+    role: 'Ice Scout',
+    daysOld: 88,
+    pengiesRate: 26,
+    accent: '#ef7d68',
+    bodyTone: 'navy',
+    accessory: 'scarf',
+    facing: 'left',
+  },
+  {
+    id: 'p-03',
+    name: 'Mochi',
+    role: 'Deep Diver',
+    daysOld: 82,
+    pengiesRate: 25,
+    accent: '#7c6cf0',
+    bodyTone: 'slate',
+    accessory: 'beanie',
+    facing: 'right',
+  },
+  {
+    id: 'p-04',
+    name: 'Fjord',
+    role: 'Ridge Keeper',
+    daysOld: 79,
+    pengiesRate: 24,
+    accent: '#35b89b',
+    bodyTone: 'charcoal',
+    accessory: 'glasses',
+    facing: 'left',
+  },
+  {
+    id: 'p-05',
+    name: 'Tundra',
+    role: 'Snow Architect',
+    daysOld: 75,
+    pengiesRate: 23,
+    accent: '#f0a24b',
+    bodyTone: 'frost',
+    accessory: 'earmuffs',
+    facing: 'right',
+  },
+  {
+    id: 'p-06',
+    name: 'Kip',
+    role: 'Pebble Collector',
+    daysOld: 71,
+    pengiesRate: 22,
+    accent: '#e76f8e',
+    bodyTone: 'slate',
+    accessory: 'bowtie',
+    facing: 'right',
+  },
+  {
+    id: 'p-07',
+    name: 'Siku',
+    role: 'Frost Watcher',
+    daysOld: 68,
+    pengiesRate: 21,
+    accent: '#209fbe',
+    bodyTone: 'navy',
+    accessory: 'scarf',
+    facing: 'left',
+  },
+  {
+    id: 'p-08',
+    name: 'Nori',
+    role: 'Lantern Bearer',
+    daysOld: 64,
+    pengiesRate: 20,
+    accent: '#53bd8c',
+    bodyTone: 'charcoal',
+    accessory: 'beanie',
+    facing: 'left',
+  },
+  {
+    id: 'p-09',
+    name: 'Lumi',
+    role: 'Star Reader',
+    daysOld: 60,
+    pengiesRate: 19,
+    accent: '#8a7cf5',
+    bodyTone: 'frost',
+    accessory: 'glasses',
+    facing: 'right',
+  },
+  {
+    id: 'p-10',
+    name: 'Barnaby',
+    role: 'Timer Steward',
+    daysOld: 57,
+    pengiesRate: 19,
+    accent: '#df6b57',
+    bodyTone: 'slate',
+    accessory: 'bowtie',
+    facing: 'left',
+  },
+  {
+    id: 'p-11',
+    name: 'Juno',
+    role: 'Current Rider',
+    daysOld: 53,
+    pengiesRate: 18,
+    accent: '#3aa6d8',
+    bodyTone: 'navy',
+    accessory: 'earmuffs',
+    facing: 'right',
+  },
+  {
+    id: 'p-12',
+    name: 'Clover',
+    role: 'Drift Surveyor',
+    daysOld: 49,
+    pengiesRate: 17,
+    accent: '#44b78b',
+    bodyTone: 'slate',
+    accessory: 'scarf',
+    facing: 'left',
+  },
+  {
+    id: 'p-13',
+    name: 'Otis',
+    role: 'Quiet Archivist',
+    daysOld: 45,
+    pengiesRate: 16,
+    accent: '#e59a3c',
+    bodyTone: 'charcoal',
+    accessory: 'glasses',
+    facing: 'right',
+  },
+  {
+    id: 'p-14',
+    name: 'Skye',
+    role: 'Glacier Runner',
+    daysOld: 42,
+    pengiesRate: 16,
+    accent: '#57b8d3',
+    bodyTone: 'frost',
+    accessory: 'beanie',
+    facing: 'left',
+  },
+  {
+    id: 'p-15',
+    name: 'Waffles',
+    role: 'Camp Cook',
+    daysOld: 38,
+    pengiesRate: 15,
+    accent: '#eb7a99',
+    bodyTone: 'slate',
+    accessory: 'bowtie',
+    facing: 'right',
+  },
+  {
+    id: 'p-16',
+    name: 'Nanook',
+    role: 'Floe Mason',
+    daysOld: 35,
+    pengiesRate: 14,
+    accent: '#2b93b3',
+    bodyTone: 'navy',
+    accessory: 'scarf',
+    facing: 'right',
+  },
+  {
+    id: 'p-17',
+    name: 'Alba',
+    role: 'Dawn Lookout',
+    daysOld: 31,
+    pengiesRate: 14,
+    accent: '#9b7ef4',
+    bodyTone: 'frost',
+    accessory: 'earmuffs',
+    facing: 'left',
+  },
+  {
+    id: 'p-18',
+    name: 'Pico',
+    role: 'Chime Ringer',
+    daysOld: 28,
+    pengiesRate: 13,
+    accent: '#f27861',
+    bodyTone: 'charcoal',
+    accessory: 'beanie',
+    facing: 'right',
+  },
+  {
+    id: 'p-19',
+    name: 'Zephyr',
+    role: 'Breeze Spotter',
+    daysOld: 24,
+    pengiesRate: 12,
+    accent: '#37b5a1',
+    bodyTone: 'slate',
+    accessory: 'scarf',
+    facing: 'left',
+  },
+  {
+    id: 'p-20',
+    name: 'Bramble',
+    role: 'Cove Guardian',
+    daysOld: 21,
+    pengiesRate: 12,
+    accent: '#d98c3f',
+    bodyTone: 'navy',
+    accessory: 'glasses',
+    facing: 'left',
+  },
+  {
+    id: 'p-21',
+    name: 'Pebble',
+    role: 'Shoreline Forager',
+    daysOld: 18,
+    pengiesRate: 11,
+    accent: '#57b8d3',
+    bodyTone: 'slate',
+    accessory: 'scarf',
+    facing: 'right',
+  },
+  {
+    id: 'p-22',
+    name: 'Yuki',
+    role: 'Snowfall Counter',
+    daysOld: 15,
+    pengiesRate: 10,
+    accent: '#8a7cf5',
+    bodyTone: 'frost',
+    accessory: 'earmuffs',
+    facing: 'left',
+  },
+  {
+    id: 'p-23',
+    name: 'Sprout',
+    role: 'Junior Helper',
+    daysOld: 12,
+    pengiesRate: 10,
+    accent: '#53bd8c',
+    bodyTone: 'charcoal',
+    accessory: 'beanie',
+    facing: 'right',
+  },
+  {
+    id: 'p-24',
+    name: 'Cosmo',
+    role: 'Night Watch',
+    daysOld: 9,
+    pengiesRate: 9,
+    accent: '#ef799b',
+    bodyTone: 'navy',
+    accessory: 'bowtie',
+    facing: 'right',
+  },
+  {
+    id: 'p-25',
+    name: 'Sunny',
+    role: 'Ice Polisher',
+    daysOld: 6,
+    pengiesRate: 8,
+    accent: '#f0a24b',
+    bodyTone: 'slate',
+    accessory: 'scarf',
+    facing: 'left',
+  },
+  {
+    id: 'p-26',
+    name: 'Dot',
+    role: 'Newest Hatchling',
+    daysOld: 2,
+    pengiesRate: 7,
+    accent: '#27a9ca',
+    bodyTone: 'frost',
+    accessory: 'beanie',
+    facing: 'right',
+  },
 ]
 
 function StaticPenguin2D({
@@ -71,9 +331,7 @@ function StaticPenguin2D({
     <svg
       viewBox="0 0 96 112"
       className={
-        compact
-          ? 'h-12 w-11 shrink-0'
-          : 'h-[clamp(48px,9.2vh,82px)] w-[clamp(42px,8vh,72px)]'
+        compact ? 'h-12 w-11 shrink-0' : 'h-[clamp(48px,9.2vh,82px)] w-[clamp(42px,8vh,72px)]'
       }
       aria-hidden="true"
     >
@@ -134,7 +392,13 @@ function StaticPenguin2D({
 
       {penguin.accessory === 'earmuffs' && (
         <g>
-          <path d="M21 40 C21 16, 75 16, 75 40" fill="none" stroke={penguin.accent} strokeWidth="4.5" strokeLinecap="round" />
+          <path
+            d="M21 40 C21 16, 75 16, 75 40"
+            fill="none"
+            stroke={penguin.accent}
+            strokeWidth="4.5"
+            strokeLinecap="round"
+          />
           <circle cx="20" cy="42" r="6.5" fill={penguin.accent} />
           <circle cx="76" cy="42" r="6.5" fill={penguin.accent} />
         </g>
@@ -190,11 +454,23 @@ function Seagull2D() {
       {/* Body */}
       <ellipse cx="52" cy="40" rx="22" ry="11" fill="#ffffff" stroke="#b8cbe0" strokeWidth="2" />
       {/* Tail */}
-      <polygon points="72,38 92,33 88,43" fill="#e4edf7" stroke="#9bb0c7" strokeWidth="1.8" strokeLinejoin="round" />
+      <polygon
+        points="72,38 92,33 88,43"
+        fill="#e4edf7"
+        stroke="#9bb0c7"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
       {/* Head */}
       <circle cx="30" cy="34" r="9.5" fill="#ffffff" stroke="#b8cbe0" strokeWidth="2" />
       {/* Beak */}
-      <polygon points="21,34 8,37 21,40" fill="#f5a623" stroke="#c87b0c" strokeWidth="1.5" strokeLinejoin="round" />
+      <polygon
+        points="21,34 8,37 21,40"
+        fill="#f5a623"
+        stroke="#c87b0c"
+        strokeWidth="1.5"
+        strokeLinejoin="round"
+      />
       {/* Eye */}
       <circle cx="27.5" cy="32.5" r="2" fill="#172436" />
       {/* Front wing */}
@@ -206,7 +482,12 @@ function Seagull2D() {
         strokeLinejoin="round"
       />
       {/* Feet */}
-      <path d="M46 50 L43 60 M54 50 L57 60" stroke="#f5a623" strokeWidth="2.5" strokeLinecap="round" />
+      <path
+        d="M46 50 L43 60 M54 50 L57 60"
+        stroke="#f5a623"
+        strokeWidth="2.5"
+        strokeLinecap="round"
+      />
     </svg>
   )
 }
@@ -236,9 +517,11 @@ export function IcebergFullscreen({
   const remainingPenguins = penguins.slice(MAX_ICEBERG_PENGUINS)
 
   const targetTheftPenguin = pendingTheft
-    ? visiblePenguins.find(
-        (penguin) => penguin.name.toLowerCase() === pendingTheft.penguinName.toLowerCase()
-      ) ?? visiblePenguins[0] ?? null
+    ? (visiblePenguins.find(
+        (penguin) => penguin.name.toLowerCase() === pendingTheft.penguinName.toLowerCase(),
+      ) ??
+      visiblePenguins[0] ??
+      null)
     : null
 
   useEffect(() => {
@@ -333,13 +616,7 @@ export function IcebergFullscreen({
         />
 
         {/* Calm polar ocean band */}
-        <rect
-          x="0"
-          y="742"
-          width="1440"
-          height="158"
-          fill={darkMode ? '#0f1d3a' : '#2d93b2'}
-        />
+        <rect x="0" y="742" width="1440" height="158" fill={darkMode ? '#0f1d3a' : '#2d93b2'} />
         {/* Underwater iceberg keel */}
         <polygon
           points="350,742 1090,742 980,875 720,894 465,872"
@@ -365,7 +642,17 @@ export function IcebergFullscreen({
               : 'border-white/80 bg-white/88 text-[#102d3b]'
           }`}
         >
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <path d="m15 18-6-6 6-6" />
           </svg>
           Back
@@ -373,15 +660,15 @@ export function IcebergFullscreen({
 
         <div
           className={`rounded-2xl border px-4 py-1.5 text-center shadow-sm ${
-            darkMode
-              ? 'border-[#4a5185] bg-[#192042]/90'
-              : 'border-white/80 bg-white/88'
+            darkMode ? 'border-[#4a5185] bg-[#192042]/90' : 'border-white/80 bg-white/88'
           }`}
         >
           <h2 className="font-[Manrope] text-sm font-extrabold tracking-[-.02em] sm:text-base">
             Full Iceberg
           </h2>
-          <p className={`text-[10px] font-semibold ${darkMode ? 'text-[#b5b4d4]' : 'text-[#587580]'}`}>
+          <p
+            className={`text-[10px] font-semibold ${darkMode ? 'text-[#b5b4d4]' : 'text-[#587580]'}`}
+          >
             Showing {visiblePenguins.length} of {penguins.length} penguins in your collection
           </p>
         </div>
@@ -412,8 +699,12 @@ export function IcebergFullscreen({
               darkMode ? 'border-[#4a5185] bg-[#192042]/90' : 'border-white/80 bg-white/90'
             }`}
           >
-            <p className="font-[Manrope] text-base font-extrabold">No penguins on your iceberg yet</p>
-            <p className="mt-1 text-xs opacity-75">Complete focus sessions to grow your collection.</p>
+            <p className="font-[Manrope] text-base font-extrabold">
+              No penguins on your iceberg yet
+            </p>
+            <p className="mt-1 text-xs opacity-75">
+              Complete focus sessions to grow your collection.
+            </p>
           </div>
         ) : (
           <div className="flex w-full flex-col items-center gap-0.5 sm:gap-1.5">
@@ -439,7 +730,13 @@ export function IcebergFullscreen({
                             <Seagull2D />
                           </div>
                         )}
-                        <div className={isBeingStolen ? 'animate-penguin-abducted flex flex-col items-center' : 'flex flex-col items-center'}>
+                        <div
+                          className={
+                            isBeingStolen
+                              ? 'animate-penguin-abducted flex flex-col items-center'
+                              : 'flex flex-col items-center'
+                          }
+                        >
                           <StaticPenguin2D penguin={penguin} />
                           <span
                             className={`-mt-1 rounded-full px-2 py-0.5 text-[8.5px] font-bold leading-tight tracking-[-.01em] sm:text-[9.5px] ${
@@ -459,9 +756,7 @@ export function IcebergFullscreen({
                 {/* Crisp 2D snow shelf beneath each row */}
                 <div
                   className={`-mt-1.5 h-3 w-full rounded-full border-b-[3px] sm:h-3.5 ${
-                    darkMode
-                      ? 'border-[#4b67a8] bg-[#364d86]'
-                      : 'border-[#7fd0e5] bg-[#f9feff]'
+                    darkMode ? 'border-[#4b67a8] bg-[#364d86]' : 'border-[#7fd0e5] bg-[#f9feff]'
                   }`}
                   aria-hidden="true"
                 />
@@ -475,9 +770,7 @@ export function IcebergFullscreen({
           <div className="absolute right-4 bottom-2.5 z-20 flex items-center gap-2 sm:right-7 sm:bottom-3.5">
             <span
               className={`rounded-full px-3 py-1 text-[10.5px] font-bold shadow-sm ${
-                darkMode
-                  ? 'bg-[#192042]/92 text-[#d7d3f7]'
-                  : 'bg-white/90 text-[#154559]'
+                darkMode ? 'bg-[#192042]/92 text-[#d7d3f7]' : 'bg-white/90 text-[#154559]'
               }`}
             >
               +{remainingPenguins.length} more
@@ -525,10 +818,15 @@ export function IcebergFullscreen({
               }`}
             >
               <div>
-                <span className={`text-[10px] font-extrabold uppercase tracking-[.12em] ${darkMode ? 'text-[#a89dff]' : 'text-[#147b99]'}`}>
+                <span
+                  className={`text-[10px] font-extrabold uppercase tracking-[.12em] ${darkMode ? 'text-[#a89dff]' : 'text-[#147b99]'}`}
+                >
                   Off-ice roster
                 </span>
-                <h3 id="remaining-penguins-title" className="mt-0.5 font-[Manrope] text-xl font-extrabold tracking-[-.03em]">
+                <h3
+                  id="remaining-penguins-title"
+                  className="mt-0.5 font-[Manrope] text-xl font-extrabold tracking-[-.03em]"
+                >
                   Remaining Penguins ({remainingPenguins.length})
                 </h3>
                 <p className={`mt-0.5 text-xs ${darkMode ? 'text-[#aaa9c7]' : 'text-[#69808a]'}`}>
@@ -545,22 +843,32 @@ export function IcebergFullscreen({
                     : 'border-[#dcebed] bg-[#eaf5f7] text-[#3f5f6b]'
                 }`}
               >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  aria-hidden="true"
+                >
                   <path d="M18 6 6 18M6 6l12 12" />
                 </svg>
               </button>
             </div>
 
-            <ul className="mt-3 grid gap-2.5 overflow-y-auto pr-1" aria-label="Remaining penguins in your collection">
+            <ul
+              className="mt-3 grid gap-2.5 overflow-y-auto pr-1"
+              aria-label="Remaining penguins in your collection"
+            >
               {remainingPenguins.map((penguin, index) => {
                 const collectionNumber = MAX_ICEBERG_PENGUINS + index + 1
                 return (
                   <li
                     key={penguin.id}
                     className={`flex items-center gap-3.5 rounded-2xl border px-3.5 py-2.5 ${
-                      darkMode
-                        ? 'border-[#303559] bg-[#202546]'
-                        : 'border-[#e1eef0] bg-white'
+                      darkMode ? 'border-[#303559] bg-[#202546]' : 'border-[#e1eef0] bg-white'
                     }`}
                   >
                     <span
@@ -575,15 +883,15 @@ export function IcebergFullscreen({
                       <strong className="block truncate font-[Manrope] text-sm font-extrabold">
                         {penguin.name}
                       </strong>
-                      <span className={`block truncate text-xs ${darkMode ? 'text-[#aaa9c7]' : 'text-[#69808a]'}`}>
+                      <span
+                        className={`block truncate text-xs ${darkMode ? 'text-[#aaa9c7]' : 'text-[#69808a]'}`}
+                      >
                         {penguin.role} · {penguin.daysOld} days old
                       </span>
                     </div>
                     <span
                       className={`shrink-0 rounded-xl px-2.5 py-1 font-[Manrope] text-xs font-extrabold ${
-                        darkMode
-                          ? 'bg-[#21473f] text-[#b8efd8]'
-                          : 'bg-[#ddf6ec] text-[#177d65]'
+                        darkMode ? 'bg-[#21473f] text-[#b8efd8]' : 'bg-[#ddf6ec] text-[#177d65]'
                       }`}
                     >
                       +{penguin.pengiesRate}/2h

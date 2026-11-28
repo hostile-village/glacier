@@ -1,6 +1,14 @@
 'use client'
 
-import { useEffect, useRef, useState, type Dispatch, type FormEvent, type ReactNode, type SetStateAction } from 'react'
+import {
+  useEffect,
+  useRef,
+  useState,
+  type Dispatch,
+  type FormEvent,
+  type ReactNode,
+  type SetStateAction,
+} from 'react'
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { SettingsPage, WeeklyLeaderboard } from './SettingsPage'
@@ -16,6 +24,16 @@ import {
 } from '@/lib/local-profile'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
+import { getUsageData, openUsageAccessSettings } from '@/lib/capacitor'
+import {
+  buildUsageList,
+  formatMinutes,
+  type UsageRow,
+  type UsageSummary,
+  TOP_ROWS,
+} from '@/lib/usage'
+import { Capacitor } from '@capacitor/core'
+import { App as CapacitorApp } from '@capacitor/app'
 
 type IconName =
   | 'home'
@@ -224,11 +242,7 @@ function RewardSpinWheel({
 
   return (
     <svg
-      aria-label={
-        spinning
-          ? 'Reward wheel spinning'
-          : `Reward wheel landed on ${outcome}`
-      }
+      aria-label={spinning ? 'Reward wheel spinning' : `Reward wheel landed on ${outcome}`}
       className="size-32 shrink-0"
       role="img"
       viewBox="0 0 200 200"
@@ -256,14 +270,7 @@ function RewardSpinWheel({
           strokeWidth="2.5"
         />
         {/* Outer rim */}
-        <circle
-          cx="100"
-          cy="108"
-          r="80"
-          fill="none"
-          stroke="#102d3b"
-          strokeWidth="3.5"
-        />
+        <circle cx="100" cy="108" r="80" fill="none" stroke="#102d3b" strokeWidth="3.5" />
         {/* Blue slice content: Add (+) icon + "spawn" label (midpoint 240deg) */}
         <g transform="translate(61.9 130) rotate(240)">
           <path
@@ -310,14 +317,7 @@ function RewardSpinWheel({
           </text>
         </g>
         {/* Center hub */}
-        <circle
-          cx="100"
-          cy="108"
-          r="9"
-          fill="#ffffff"
-          stroke="#102d3b"
-          strokeWidth="3"
-        />
+        <circle cx="100" cy="108" r="9" fill="#ffffff" stroke="#102d3b" strokeWidth="3" />
       </g>
       {/* Static triangular pointer at top (12 o'clock) */}
       <polygon
@@ -389,19 +389,14 @@ function TaskChecklist({
     const outcome: WheelOutcome = Math.random() < 1 / 3 ? 'steal' : 'spawn'
     // Red ("steal") spans 0..120deg locally; Blue ("spawn") spans 120..360deg locally.
     // Pick a local angle safely away from the slice borders so the top pointer is unambiguous.
-    const localAngle =
-      outcome === 'steal'
-        ? 15 + Math.random() * 90
-        : 135 + Math.random() * 210
+    const localAngle = outcome === 'steal' ? 15 + Math.random() * 90 : 135 + Math.random() * 210
     const fullSpins = (5 + Math.floor(Math.random() * 3)) * 360
     const targetAngle = fullSpins + ((360 - localAngle) % 360)
 
     setSpinState({ outcome, targetAngle, spinning: true })
 
     const timer = window.setTimeout(() => {
-      setSpinState((current) =>
-        current ? { ...current, spinning: false } : null,
-      )
+      setSpinState((current) => (current ? { ...current, spinning: false } : null))
     }, WHEEL_SPIN_DURATION_MS + 50)
 
     return () => window.clearTimeout(timer)
@@ -482,42 +477,7 @@ const navItems: { label: string; icon: IconName }[] = [
 const PENGIES_PAYOUT = 186
 const PENGIES_INTERVAL = 2 * 60 * 60 * 1000
 
-const appUsage = [
-  {
-    name: 'Instagram',
-    category: 'Social',
-    time: '1h 42m',
-    minutes: 102,
-    color: '#ef799b',
-    mark: 'Ig',
-  },
-  {
-    name: 'YouTube',
-    category: 'Entertainment',
-    time: '58m',
-    minutes: 58,
-    color: '#f26464',
-    mark: 'Yt',
-  },
-  {
-    name: 'Messages',
-    category: 'Communication',
-    time: '41m',
-    minutes: 41,
-    color: '#53bd8c',
-    mark: 'Ms',
-  },
-  {
-    name: 'Safari',
-    category: 'Productivity',
-    time: '32m',
-    minutes: 32,
-    color: '#58a7dc',
-    mark: 'Sf',
-  },
-  { name: 'Spotify', category: 'Music', time: '24m', minutes: 24, color: '#47b87d', mark: 'Sp' },
-  { name: 'Maps', category: 'Navigation', time: '17m', minutes: 17, color: '#e9a458', mark: 'Mp' },
-]
+const DAILY_LIMIT_MINUTES = 390
 
 type ScheduledFocusTask = FocusTask & { scheduledMinutes: number }
 
@@ -546,7 +506,10 @@ const prioritizeFocusTasks = (tasks: FocusTask[]) => {
   })
 }
 
-const createFocusPlan = (tasks: FocusTask[], sessionLengthMinutes: number): ScheduledFocusTask[] => {
+const createFocusPlan = (
+  tasks: FocusTask[],
+  sessionLengthMinutes: number,
+): ScheduledFocusTask[] => {
   let minutesRemaining = sessionLengthMinutes
 
   return tasks.map((task) => {
@@ -556,7 +519,8 @@ const createFocusPlan = (tasks: FocusTask[], sessionLengthMinutes: number): Sche
   })
 }
 
-const sessionTaskScheduleLabel = (task: ScheduledFocusTask) => `${task.scheduledMinutes} min focus time`
+const sessionTaskScheduleLabel = (task: ScheduledFocusTask) =>
+  `${task.scheduledMinutes} min focus time`
 
 function FocusPage({
   focusTasks,
@@ -590,7 +554,8 @@ function FocusPage({
   const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
   const [progressedSessionTasks, setProgressedSessionTasks] = useState<Set<number>>(() => new Set())
   const [sessionDurationMinutes, setSessionDurationMinutes] = useState(25)
-  const completedAllSessionTasks = sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
+  const completedAllSessionTasks =
+    sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
 
   const resetFocusSession = () => {
     setIsRunning(false)
@@ -617,7 +582,10 @@ function FocusPage({
     event.preventDefault()
     const title = newTaskTitle.trim()
     if (!title) return
-    onFocusTasksChange((tasks) => [...tasks, { id: nextTaskId, title, estimateMinutes: null, dueDate: '', spentMinutes: 0 }])
+    onFocusTasksChange((tasks) => [
+      ...tasks,
+      { id: nextTaskId, title, estimateMinutes: null, dueDate: '', spentMinutes: 0 },
+    ])
     onNextTaskIdChange((id) => id + 1)
     setNewTaskTitle('')
   }
@@ -627,10 +595,18 @@ function FocusPage({
     const title = editingTaskTitle.trim()
     const estimateMinutes = editingTaskEstimate ? Number(editingTaskEstimate) : null
     if (editingTaskId === null || !title) return
-    if (estimateMinutes !== null && (!Number.isInteger(estimateMinutes) || estimateMinutes < 1 || estimateMinutes > 999)) return
-    onFocusTasksChange((tasks) => tasks.map((task) => (
-      task.id === editingTaskId ? { ...task, title, estimateMinutes, dueDate: editingTaskDueDate } : task
-    )))
+    if (
+      estimateMinutes !== null &&
+      (!Number.isInteger(estimateMinutes) || estimateMinutes < 1 || estimateMinutes > 999)
+    )
+      return
+    onFocusTasksChange((tasks) =>
+      tasks.map((task) =>
+        task.id === editingTaskId
+          ? { ...task, title, estimateMinutes, dueDate: editingTaskDueDate }
+          : task,
+      ),
+    )
     setEditingTaskId(null)
     setEditingTaskTitle('')
     setEditingTaskEstimate('')
@@ -638,7 +614,10 @@ function FocusPage({
   }
 
   const startFocusSession = () => {
-    const plan = createFocusPlan(prioritizeFocusTasks(focusTasks), Math.min(120, Math.max(15, sessionLengthMinutes))).filter((task) => task.scheduledMinutes > 0)
+    const plan = createFocusPlan(
+      prioritizeFocusTasks(focusTasks),
+      Math.min(120, Math.max(15, sessionLengthMinutes)),
+    ).filter((task) => task.scheduledMinutes > 0)
     const duration = plan.reduce((total, task) => total + task.scheduledMinutes, 0)
 
     setSessionTasks(plan)
@@ -669,23 +648,23 @@ function FocusPage({
         return next
       })
     }
-    onFocusTasksChange((tasks) => (
+    onFocusTasksChange((tasks) =>
       isProgressed
-        ? (tasks.some((plannerTask) => plannerTask.id === task.id)
-            ? tasks.map((plannerTask) => plannerTask.id === task.id ? task : plannerTask)
-            : [...tasks, task].sort((a, b) => a.id - b.id))
+        ? tasks.some((plannerTask) => plannerTask.id === task.id)
+          ? tasks.map((plannerTask) => (plannerTask.id === task.id ? task : plannerTask))
+          : [...tasks, task].sort((a, b) => a.id - b.id)
         : completesTask
           ? tasks.filter((plannerTask) => plannerTask.id !== task.id)
-          : tasks.map((plannerTask) => (
+          : tasks.map((plannerTask) =>
               plannerTask.id === task.id
                 ? {
                     ...plannerTask,
                     estimateMinutes: Math.max(taskMinutes(plannerTask) - task.scheduledMinutes, 0),
                     spentMinutes: plannerTask.spentMinutes + task.scheduledMinutes,
                   }
-                : plannerTask
-            ))
-    ))
+                : plannerTask,
+            ),
+    )
   }
 
   const formattedTime = `${String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:${String(secondsLeft % 60).padStart(2, '0')}`
@@ -704,7 +683,11 @@ function FocusPage({
       <div className="focus-heading">
         <h2>Focus</h2>
         {!isSessionActive && (
-          <button className="start-focus-button focus-page-start" onClick={startFocusSession} type="button">
+          <button
+            className="start-focus-button focus-page-start"
+            onClick={startFocusSession}
+            type="button"
+          >
             <Icon name="play" size={19} />
             Start focus
           </button>
@@ -712,18 +695,48 @@ function FocusPage({
       </div>
 
       <div className={`focus-layout${isSessionActive ? ' session-active' : ' session-ready'}`}>
-        {isSessionActive && <section className="timer-card session-active">
-          <div className="focus-active-session">
-            <div className="timer-card-top">
-              <span className="timer-status"><i className={isRunning ? 'live' : ''} />{secondsLeft <= 0 ? 'Focus session complete' : 'Focus session in progress'}</span>
-              <button aria-label="Reset focus session" className="session-reset-button" onClick={resetFocusSession} title="Return to focus setup" type="button"><Icon name="reset" size={15} /></button>
+        {isSessionActive && (
+          <section className="timer-card session-active">
+            <div className="focus-active-session">
+              <div className="timer-card-top">
+                <span className="timer-status">
+                  <i className={isRunning ? 'live' : ''} />
+                  {secondsLeft <= 0 ? 'Focus session complete' : 'Focus session in progress'}
+                </span>
+                <button
+                  aria-label="Reset focus session"
+                  className="session-reset-button"
+                  onClick={resetFocusSession}
+                  title="Return to focus setup"
+                  type="button"
+                >
+                  <Icon name="reset" size={15} />
+                </button>
+              </div>
+              <div
+                className="focus-dial"
+                style={
+                  {
+                    '--timer-progress': `${Math.max(((sessionDurationMinutes * 60 - secondsLeft) / (sessionDurationMinutes * 60)) * 100, 2)}%`,
+                  } as React.CSSProperties
+                }
+              >
+                <div className="focus-dial-inner">
+                  <span>Focus time</span>
+                  <strong>{formattedTime}</strong>
+                  <small>
+                    {sessionTasks.length} planned tasks · {sessionDurationMinutes} min planned
+                  </small>
+                </div>
+              </div>
+              {pausedApps.size > 0 && (
+                <p className="text-center text-[10px] text-cyan-100">
+                  {pausedApps.size} apps paused for focus
+                </p>
+              )}
             </div>
-            <div className="focus-dial" style={{ '--timer-progress': `${Math.max(((sessionDurationMinutes * 60 - secondsLeft) / (sessionDurationMinutes * 60)) * 100, 2)}%` } as React.CSSProperties}>
-              <div className="focus-dial-inner"><span>Focus time</span><strong>{formattedTime}</strong><small>{sessionTasks.length} planned tasks · {sessionDurationMinutes} min planned</small></div>
-            </div>
-            {pausedApps.size > 0 && <p className="text-center text-[10px] text-cyan-100">{pausedApps.size} apps paused for focus</p>}
-          </div>
-        </section>}
+          </section>
+        )}
 
         <section className="task-manager-card">
           <div className="focus-card-heading">
@@ -732,120 +745,192 @@ function FocusPage({
             </div>
             <span className="selected-count">{focusTasks.length} tasks</span>
           </div>
-          <p className="card-description">{isSessionActive ? `Task time is scheduled in order, up to a ${sessionLengthMinutes}-minute focus session.` : 'Set each task time to preview its planned focus progress. Tasks cannot be completed here.'}</p>
-          {!isSessionActive && <form className="task-add-form" onSubmit={addFocusTask}>
-            <label>
-              <span className="sr-only">New focus task</span>
-              <input
-                maxLength={100}
-                onChange={(event) => setNewTaskTitle(event.target.value)}
-                placeholder="Add a task for this session"
-                value={newTaskTitle}
-              />
-            </label>
-            <button disabled={!newTaskTitle.trim()} type="submit">Add task</button>
-          </form>}
+          <p className="card-description">
+            {isSessionActive
+              ? `Task time is scheduled in order, up to a ${sessionLengthMinutes}-minute focus session.`
+              : 'Set each task time to preview its planned focus progress. Tasks cannot be completed here.'}
+          </p>
+          {!isSessionActive && (
+            <form className="task-add-form" onSubmit={addFocusTask}>
+              <label>
+                <span className="sr-only">New focus task</span>
+                <input
+                  maxLength={100}
+                  onChange={(event) => setNewTaskTitle(event.target.value)}
+                  placeholder="Add a task for this session"
+                  value={newTaskTitle}
+                />
+              </label>
+              <button disabled={!newTaskTitle.trim()} type="submit">
+                Add task
+              </button>
+            </form>
+          )}
           <div className="focus-task-list">
             {(isSessionActive ? sessionTasks : focusTasks).length === 0 ? (
               <p className="focus-task-empty">No tasks yet. Add one above to shape your session.</p>
-            ) : (isSessionActive ? sessionTasks : focusTasks).map((task) =>
-              isSessionActive ? (
-                <label className={`session-task-row${progressedSessionTasks.has(task.id) ? ' logged' : ''}${completedSessionTasks.has(task.id) ? ' completed' : ''}`} key={task.id}>
-                  <input checked={progressedSessionTasks.has(task.id)} onChange={() => toggleSessionTask(task as ScheduledFocusTask)} type="checkbox" />
-                  <span className="session-task-check"><Icon name="checkmark" size={14} /></span>
-                  <span><strong>{task.title}</strong><small>{sessionTaskScheduleLabel(task as ScheduledFocusTask)}</small></span>
-                </label>
-              ) : (
-              editingTaskId === task.id ? (
-                <form className="focus-task-edit" key={task.id} onSubmit={saveFocusTask}>
-                  <label className="task-title-field">
-                    <span className="sr-only">Edit task</span>
-                    <input autoFocus maxLength={100} onChange={(event) => setEditingTaskTitle(event.target.value)} value={editingTaskTitle} />
-                  </label>
-                  <div className="task-edit-details">
-                    <label>
-                      <span>Time estimate</span>
-                      <span className="time-estimate-input">
-                        <input aria-label="Time estimate in minutes" inputMode="numeric" max="999" min="1" onChange={(event) => setEditingTaskEstimate(event.target.value)} placeholder="0" type="number" value={editingTaskEstimate} />
-                        <b>min</b>
-                      </span>
-                    </label>
-                    <label>
-                      <span>Due date</span>
-                      <input onChange={(event) => setEditingTaskDueDate(event.target.value)} type="date" value={editingTaskDueDate} />
-                    </label>
-                  </div>
-                  <div className="task-edit-actions">
-                    <button disabled={!editingTaskTitle.trim()} type="submit">Save</button>
-                    <button onClick={() => setEditingTaskId(null)} type="button">Cancel</button>
-                  </div>
-                </form>
-              ) : (
-                <article className="focus-task-row" key={task.id}>
-                  <span>{String(task.id).padStart(2, '0')}</span>
-                  <div className="focus-task-copy">
-                    <strong>{task.title}</strong>
-                    <small>{task.estimateMinutes ? `${task.estimateMinutes} min` : 'No estimate'} · {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}</small>
-                    <span className="task-plan-progress">
-                      <i aria-label={`${task.spentMinutes} of ${totalTaskMinutes(task)} minutes complete`} role="progressbar" style={{ '--task-plan-progress': `${task.spentMinutes / totalTaskMinutes(task) * 100}%` } as React.CSSProperties} />
+            ) : (
+              (isSessionActive ? sessionTasks : focusTasks).map((task) =>
+                isSessionActive ? (
+                  <label
+                    className={`session-task-row${progressedSessionTasks.has(task.id) ? ' logged' : ''}${completedSessionTasks.has(task.id) ? ' completed' : ''}`}
+                    key={task.id}
+                  >
+                    <input
+                      checked={progressedSessionTasks.has(task.id)}
+                      onChange={() => toggleSessionTask(task as ScheduledFocusTask)}
+                      type="checkbox"
+                    />
+                    <span className="session-task-check">
+                      <Icon name="checkmark" size={14} />
                     </span>
-                  </div>
-                  <div>
-                    <button onClick={() => { setEditingTaskId(task.id); setEditingTaskTitle(task.title); setEditingTaskEstimate(task.estimateMinutes?.toString() ?? ''); setEditingTaskDueDate(task.dueDate) }} type="button">Edit</button>
-                    <button onClick={() => onFocusTasksChange((tasks) => tasks.filter((item) => item.id !== task.id))} type="button">Remove</button>
-                  </div>
-                </article>
-              )),
+                    <span>
+                      <strong>{task.title}</strong>
+                      <small>{sessionTaskScheduleLabel(task as ScheduledFocusTask)}</small>
+                    </span>
+                  </label>
+                ) : editingTaskId === task.id ? (
+                  <form className="focus-task-edit" key={task.id} onSubmit={saveFocusTask}>
+                    <label className="task-title-field">
+                      <span className="sr-only">Edit task</span>
+                      <input
+                        autoFocus
+                        maxLength={100}
+                        onChange={(event) => setEditingTaskTitle(event.target.value)}
+                        value={editingTaskTitle}
+                      />
+                    </label>
+                    <div className="task-edit-details">
+                      <label>
+                        <span>Time estimate</span>
+                        <span className="time-estimate-input">
+                          <input
+                            aria-label="Time estimate in minutes"
+                            inputMode="numeric"
+                            max="999"
+                            min="1"
+                            onChange={(event) => setEditingTaskEstimate(event.target.value)}
+                            placeholder="0"
+                            type="number"
+                            value={editingTaskEstimate}
+                          />
+                          <b>min</b>
+                        </span>
+                      </label>
+                      <label>
+                        <span>Due date</span>
+                        <input
+                          onChange={(event) => setEditingTaskDueDate(event.target.value)}
+                          type="date"
+                          value={editingTaskDueDate}
+                        />
+                      </label>
+                    </div>
+                    <div className="task-edit-actions">
+                      <button disabled={!editingTaskTitle.trim()} type="submit">
+                        Save
+                      </button>
+                      <button onClick={() => setEditingTaskId(null)} type="button">
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                ) : (
+                  <article className="focus-task-row" key={task.id}>
+                    <span>{String(task.id).padStart(2, '0')}</span>
+                    <div className="focus-task-copy">
+                      <strong>{task.title}</strong>
+                      <small>
+                        {task.estimateMinutes ? `${task.estimateMinutes} min` : 'No estimate'} ·{' '}
+                        {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}
+                      </small>
+                      <span className="task-plan-progress">
+                        <i
+                          aria-label={`${task.spentMinutes} of ${totalTaskMinutes(task)} minutes complete`}
+                          role="progressbar"
+                          style={
+                            {
+                              '--task-plan-progress': `${(task.spentMinutes / totalTaskMinutes(task)) * 100}%`,
+                            } as React.CSSProperties
+                          }
+                        />
+                      </span>
+                    </div>
+                    <div>
+                      <button
+                        onClick={() => {
+                          setEditingTaskId(task.id)
+                          setEditingTaskTitle(task.title)
+                          setEditingTaskEstimate(task.estimateMinutes?.toString() ?? '')
+                          setEditingTaskDueDate(task.dueDate)
+                        }}
+                        type="button"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() =>
+                          onFocusTasksChange((tasks) => tasks.filter((item) => item.id !== task.id))
+                        }
+                        type="button"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  </article>
+                ),
+              )
             )}
           </div>
         </section>
       </div>
 
-      {!isSessionActive && <section className="focus-report">
-        <div className="report-heading">
-          <div>
-            <h3>Focus report</h3>
+      {!isSessionActive && (
+        <section className="focus-report">
+          <div className="report-heading">
+            <div>
+              <h3>Focus report</h3>
+            </div>
+            <div className="report-tabs">
+              {(['Daily', 'Weekly'] as const).map((view) => (
+                <button
+                  type="button"
+                  className={reportView === view ? 'active' : ''}
+                  onClick={() => setReportView(view)}
+                  key={view}
+                >
+                  {view}
+                </button>
+              ))}
+            </div>
           </div>
-          <div className="report-tabs">
-            {(['Daily', 'Weekly'] as const).map((view) => (
-              <button
-                type="button"
-                className={reportView === view ? 'active' : ''}
-                onClick={() => setReportView(view)}
-                key={view}
-              >
-                {view}
-              </button>
-            ))}
-          </div>
-        </div>
-        <div className="report-content">
-          <div className="report-summary">
-            <span>{reportView === 'Weekly' ? 'This week' : 'Today'}</span>
-            <strong>{reportView === 'Weekly' ? '8h 37m' : '1h 14m'}</strong>
-            <p>
-              <b>↑ 18%</b> {reportView === 'Weekly' ? 'from last week' : 'from your baseline'}
-            </p>
-          </div>
-          <div className="focus-chart" aria-label={`${reportView} focus time chart`}>
-            {(reportView === 'Weekly'
-              ? weeklyData
-              : weeklyData
-                  .slice(0, 5)
-                  .map((item, index) => ({ day: `${9 + index * 2}:00`, minutes: item.minutes }))
-            ).map((item) => (
-              <div className="focus-chart-column" key={item.day}>
-                <span className="chart-value">{item.minutes}m</span>
-                <div>
-                  <i style={{ height: `${Math.max(18, (item.minutes / 112) * 100)}%` }} />
+          <div className="report-content">
+            <div className="report-summary">
+              <span>{reportView === 'Weekly' ? 'This week' : 'Today'}</span>
+              <strong>{reportView === 'Weekly' ? '8h 37m' : '1h 14m'}</strong>
+              <p>
+                <b>↑ 18%</b> {reportView === 'Weekly' ? 'from last week' : 'from your baseline'}
+              </p>
+            </div>
+            <div className="focus-chart" aria-label={`${reportView} focus time chart`}>
+              {(reportView === 'Weekly'
+                ? weeklyData
+                : weeklyData
+                    .slice(0, 5)
+                    .map((item, index) => ({ day: `${9 + index * 2}:00`, minutes: item.minutes }))
+              ).map((item) => (
+                <div className="focus-chart-column" key={item.day}>
+                  <span className="chart-value">{item.minutes}m</span>
+                  <div>
+                    <i style={{ height: `${Math.max(18, (item.minutes / 112) * 100)}%` }} />
+                  </div>
+                  <small>{item.day}</small>
                 </div>
-                <small>{item.day}</small>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
-        </div>
-      </section>}
-
+        </section>
+      )}
     </section>
   )
 }
@@ -902,7 +987,44 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
   const [limitsModalOpen, setLimitsModalOpen] = useState(false)
   const [limitSearchQuery, setLimitSearchQuery] = useState('')
   const [selectedLimitAppName, setSelectedLimitAppName] = useState<string | null>(null)
-  const [appLimits, setAppLimits] = useState<Record<string, number | null>>(() => ({ ...DEFAULT_APP_LIMITS }))
+  const [appLimits, setAppLimits] = useState<Record<string, number | null>>(() => ({
+    ...DEFAULT_APP_LIMITS,
+  }))
+  const [capNative, setCapNative] = useState(false)
+  const [summary, setSummary] = useState<UsageSummary | null>(null)
+
+  useEffect(() => {
+    setCapNative(Capacitor.isNativePlatform())
+  }, [])
+
+  useEffect(() => {
+    if (!capNative) return
+    let cancelled = false
+    const load = async () => {
+      try {
+        const data = await getUsageData()
+        if (!cancelled) setSummary(data)
+      } catch {
+        if (!cancelled) setSummary({ granted: false, totalMinutes: 0, totalAppCount: 0, apps: [] })
+      }
+    }
+    load()
+    const app = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) load()
+    })
+    return () => {
+      cancelled = true
+      app?.then((l) => l.remove())
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [capNative])
+
+  const granted = summary?.granted ?? false
+  const hasApps = (summary?.apps.length ?? 0) > 0
+  const liveRows: UsageRow[] = summary ? buildUsageList(summary.apps, INSTALLED_APPS) : []
+  const totalAppCount = summary?.totalAppCount ?? 0
+  const displayTotalMinutes = summary?.totalMinutes ?? 0
+  const moreCount = Math.max(0, totalAppCount - TOP_ROWS)
 
   const updateAppLimit = (appName: string, nextMinutes: number | null) => {
     if (nextMinutes === null) {
@@ -920,6 +1042,24 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
   const closeLimitsModal = () => {
     setLimitsModalOpen(false)
     setSelectedLimitAppName(null)
+  }
+
+  const expandUsage = () => {
+    setIsUsageExpanded(true)
+    window.setTimeout(() => {
+      document
+        .getElementById('usage-and-limits')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 0)
+  }
+
+  const collapseUsage = () => {
+    setIsUsageExpanded(false)
+    window.setTimeout(() => {
+      document
+        .getElementById('total-screen-time')
+        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }, 0)
   }
 
   useEffect(() => {
@@ -940,68 +1080,52 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
       )
     : INSTALLED_APPS
   const selectedLimitApp = selectedLimitAppName
-    ? INSTALLED_APPS.find((app) => app.name === selectedLimitAppName) ?? null
+    ? (INSTALLED_APPS.find((app) => app.name === selectedLimitAppName) ?? null)
     : null
-
-  const expandUsage = () => {
-    setIsUsageExpanded(true)
-    window.setTimeout(() => {
-      document.getElementById('usage-and-limits')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 0)
-  }
-
-  const collapseUsage = () => {
-    setIsUsageExpanded(false)
-    window.setTimeout(() => {
-      document.getElementById('total-screen-time')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 0)
-  }
 
   return (
     <section className="home-usage">
-      <div
-        className="usage-summary cursor-pointer"
-        id="total-screen-time"
-        onClick={expandUsage}
-      >
+      <div className="usage-summary cursor-pointer" id="total-screen-time" onClick={expandUsage}>
         <div className="usage-total">
           <span className="summary-label">Total screen time</span>
-          <strong>
-            4<span>h</span> 37<span>m</span>
-          </strong>
-          <p>
-            <span>
-              <Icon name="arrow-down" size={14} /> 18%
-            </span>{' '}
-            from your daily average
-          </p>
+          <strong>{formatMinutes(displayTotalMinutes)}</strong>
         </div>
         <div className="daily-goal">
           <div className="goal-ring">
             <div>
-              <strong>69%</strong>
+              <strong>
+                {DAILY_LIMIT_MINUTES > 0
+                  ? Math.min(100, Math.round((displayTotalMinutes / DAILY_LIMIT_MINUTES) * 100))
+                  : 0}
+                %
+              </strong>
               <span>of limit</span>
             </div>
           </div>
           <div>
             <span className="summary-label">Daily limit</span>
             <strong>6h 30m</strong>
-            <small>1h 53m remaining</small>
+            <small>
+              {formatMinutes(Math.max(0, DAILY_LIMIT_MINUTES - displayTotalMinutes))} remaining
+            </small>
           </div>
         </div>
-        <div className="usage-bars" aria-label="Hourly usage chart">
-          {[18, 35, 28, 55, 42, 72, 94, 68, 48, 24, 15, 9].map((height, index) => (
-            <span
-              key={index}
-              style={{ height: `${height}%` }}
-              className={index === 6 ? 'peak' : ''}
-            />
-          ))}
-          <div className="chart-times">
-            <span>6am</span>
-            <span>12pm</span>
-            <span>6pm</span>
+        <div className="usage-bars-wrap">
+          <div className="usage-bars" aria-label="Hourly usage chart">
+            {[18, 35, 28, 55, 42, 72, 94, 68, 48, 24, 15, 9].map((height, index) => (
+              <span
+                key={index}
+                style={{ height: `${height}%` }}
+                className={index === 6 ? 'peak' : ''}
+              />
+            ))}
+            <div className="chart-times">
+              <span>6am</span>
+              <span>12pm</span>
+              <span>6pm</span>
+            </div>
           </div>
+          <span className="usage-bars-note">Sample data — hourly breakdown</span>
         </div>
         {!isUsageExpanded && (
           <div className="col-span-full flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -1031,146 +1155,154 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
         )}
       </div>
 
-      {isUsageExpanded && <section className="app-breakdown" id="usage-and-limits">
-        <div className="breakdown-heading">
-          <div>
-            <span className="eyebrow">Usage &amp; daily limits</span>
-            <h3>Your apps</h3>
+      {isUsageExpanded && (
+        <section className="app-breakdown" id="usage-and-limits">
+          <div className="breakdown-heading">
+            <div>
+              <span className="eyebrow">Usage &amp; daily limits</span>
+              <h3>Your apps</h3>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[10px] text-[var(--muted)]">Today · {totalAppCount} apps</span>
+              <button
+                className="rounded-lg border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[10px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
+                onClick={() => setLimitsModalOpen(true)}
+                type="button"
+              >
+                Edit limits
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] text-[var(--muted)]">Today · {appUsage.length} apps</span>
-            <button
-              className="rounded-lg border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[10px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
-              onClick={() => setLimitsModalOpen(true)}
-              type="button"
-            >
-              Edit limits
-            </button>
-          </div>
-        </div>
-        <div className="usage-list">
-          {appUsage.map((app, index) => {
-            const limit =
-              appLimits[app.name] === undefined
-                ? (DEFAULT_APP_LIMITS[app.name] ?? 60)
-                : appLimits[app.name]
-            const percentage = limit === null ? 0 : Math.round((app.minutes / limit) * 100)
-            const exceeded = limit !== null && percentage > 100
-            const weeklyMinutes = Math.round(app.minutes * 5.4)
-            const weeklyTime = `${Math.floor(weeklyMinutes / 60)}h ${weeklyMinutes % 60}m`
-            const reportId = `usage-report-${app.name.toLowerCase()}`
-            const chartTodayValue =
-              limit === null ? Math.min(Math.round((app.minutes / 120) * 100), 100) : percentage
 
-            return (
-              <div className="usage-entry" key={app.name}>
-                <button
-                  className={`usage-row ${exceeded ? 'limit-exceeded' : ''}`}
-                  type="button"
-                  onClick={() =>
-                    (document.getElementById(reportId) as HTMLDialogElement)?.showModal()
-                  }
-                  aria-haspopup="dialog"
-                >
-                  <span className="usage-rank">{index + 1}</span>
-                  <span className="app-icon" style={{ background: app.color }}>
-                    {app.mark}
-                  </span>
+          {!capNative ? (
+            <div className="usage-list">
+              <div className="usage-entry">
+                <div className="usage-row usage-row-compact">
                   <span className="app-details">
                     <span className="app-title-line">
-                      <strong>{app.name}</strong>
-                      <span className="usage-percentage">
-                        {limit === null ? 'No limit' : `${percentage}% used`}
-                      </span>
+                      <strong>No app usage today</strong>
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : !granted ? (
+            <div className="usage-list">
+              <div className="usage-entry">
+                <div className="usage-row usage-row-compact">
+                  <span className="app-details">
+                    <span className="app-title-line">
+                      <strong>Usage access not granted</strong>
                     </span>
                     <span className="usage-meta">
-                      <small>
-                        {app.time} used · {limit === null ? 'No limit' : `${limit}m limit`}
-                      </small>
-                      {exceeded && <span className="warning-label">Limit exceeded</span>}
+                      <small>Enable usage access to see your screen time</small>
                     </span>
-                    <span className="app-track">
-                      <span
-                        style={{
-                          width: limit === null ? '0%' : `${Math.min(percentage, 100)}%`,
-                          background: exceeded ? '#e45d5d' : app.color,
-                        }}
-                      />
+                  </span>
+                </div>
+              </div>
+              <div className="usage-entry">
+                <button
+                  className="usage-row usage-row-compact"
+                  type="button"
+                  onClick={() => {
+                    openUsageAccessSettings().catch(() => {})
+                  }}
+                >
+                  <span className="app-details">
+                    <span className="app-title-line">
+                      <strong>Enable usage access</strong>
                     </span>
                   </span>
                   <span className="usage-chevron">
                     <Icon name="chevron" size={17} />
                   </span>
                 </button>
-
-                <dialog className="usage-report" id={reportId}>
-                  <div className="report-top">
-                    <span className="app-icon" style={{ background: app.color }}>
-                      {app.mark}
-                    </span>
-                    <div>
-                      <span className="eyebrow">Weekly usage report</span>
-                      <h3>{app.name}</h3>
-                    </div>
-                    <form method="dialog">
-                      <button type="submit" aria-label="Close report">
-                        Close
-                      </button>
-                    </form>
-                  </div>
-                  <div className="report-summary">
-                    <div>
-                      <span>This week</span>
-                      <strong>{weeklyTime}</strong>
-                    </div>
-                    <div>
-                      <span>Daily average</span>
-                      <strong>{Math.floor(weeklyMinutes / 7)}m</strong>
-                    </div>
-                    <div>
-                      <span>Daily limit</span>
-                      <strong>{limit === null ? 'No limit' : `${limit}m`}</strong>
-                    </div>
-                  </div>
-                  <div
-                    className="weekly-chart"
-                    aria-label={`${app.name} usage over the last seven days`}
-                  >
-                    {[62, 84, 55, 92, 73, 100, chartTodayValue].map((value, day) => (
-                      <span key={day}>
-                        <i
-                          style={{
-                            height: `${Math.min(value, 100)}%`,
-                            background: exceeded && day === 6 ? '#e45d5d' : app.color,
-                          }}
-                        />
-                        <small>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][day]}</small>
-                      </span>
-                    ))}
-                  </div>
-                  <div className={`report-guidance ${exceeded ? 'needs-attention' : 'has-room'}`}>
-                    <strong>
-                      {limit === null
-                        ? 'No daily limit set'
-                        : exceeded
-                          ? 'A little less tomorrow'
-                          : 'You have room left today'}
-                    </strong>
-                    <p>
-                      {limit === null
-                        ? `You haven't set a daily limit for ${app.name}. Add one anytime from Edit limits.`
-                        : exceeded
-                          ? `You are ${percentage - 100}% over your ${limit}-minute limit. Try moving ${app.name} off your home screen and scheduling one intentional check-in.`
-                          : `You still have ${Math.max(limit - app.minutes, 0)} minutes available. Use them freely, or save that time for later today.`}
-                    </p>
-                  </div>
-                </dialog>
               </div>
-            )
-          })}
-        </div>
-        <button className="usage-expand-button usage-collapse-button" onClick={collapseUsage} type="button"><Icon name="chevron" size={14} /> Collapse</button>
-      </section>}
+            </div>
+          ) : !hasApps ? (
+            <div className="usage-list">
+              <div className="usage-entry">
+                <div className="usage-row usage-row-compact">
+                  <span className="app-details">
+                    <span className="app-title-line">
+                      <strong>No app usage today</strong>
+                    </span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="usage-list">
+                {liveRows.map((app, index) => {
+                  const limit =
+                    appLimits[app.name] === undefined
+                      ? (DEFAULT_APP_LIMITS[app.name] ?? 60)
+                      : appLimits[app.name]
+                  const percentage = limit === null ? 0 : Math.round((app.minutes / limit) * 100)
+                  const exceeded = limit !== null && percentage > 100
+                  const chartTodayValue =
+                    limit === null
+                      ? Math.min(Math.round((app.minutes / 120) * 100), 100)
+                      : percentage
+
+                  return (
+                    <div className="usage-entry" key={app.name}>
+                      <button
+                        className={`usage-row ${exceeded ? 'limit-exceeded' : ''}`}
+                        type="button"
+                      >
+                        <span className="usage-rank">{index + 1}</span>
+                        <span className="app-icon" style={{ background: app.color }}>
+                          {app.mark}
+                        </span>
+                        <span className="app-details">
+                          <span className="app-title-line">
+                            <strong>{app.name}</strong>
+                            <span className="usage-percentage">
+                              {limit === null ? 'No limit' : `${percentage}% used`}
+                            </span>
+                          </span>
+                          <span className="usage-meta">
+                            <small>
+                              {app.time} used · {limit === null ? 'No limit' : `${limit}m limit`}
+                            </small>
+                            {exceeded && <span className="warning-label">Limit exceeded</span>}
+                          </span>
+                          <span className="app-track">
+                            <span
+                              style={{
+                                width: limit === null ? '0%' : `${Math.min(percentage, 100)}%`,
+                                background: exceeded ? '#e45d5d' : app.color,
+                              }}
+                            />
+                          </span>
+                        </span>
+                        <span className="usage-chevron">
+                          <Icon name="chevron" size={17} />
+                        </span>
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+              {moreCount > 0 && (
+                <div className="text-center text-[10px] text-[var(--muted)] py-2">
+                  + {moreCount} more apps not shown
+                </div>
+              )}
+            </>
+          )}
+
+          <button
+            className="usage-expand-button usage-collapse-button"
+            onClick={collapseUsage}
+            type="button"
+          >
+            <Icon name="chevron" size={14} /> Collapse
+          </button>
+        </section>
+      )}
 
       {limitsModalOpen &&
         createPortal(
@@ -1268,7 +1400,10 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                           }`}
                           onClick={() => {
                             if (!isLimited) {
-                              updateAppLimit(selectedLimitApp.name, selectedLimitApp.defaultLimit ?? 60)
+                              updateAppLimit(
+                                selectedLimitApp.name,
+                                selectedLimitApp.defaultLimit ?? 60,
+                              )
                             }
                           }}
                           type="button"
@@ -1326,7 +1461,8 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
 
                           <div className="flex items-center justify-between gap-3">
                             <span className="text-[11px] font-medium text-[var(--muted)]">
-                              Range: {MIN_APP_LIMIT_MINUTES}m – {formatLimitDuration(MAX_APP_LIMIT_MINUTES)}
+                              Range: {MIN_APP_LIMIT_MINUTES}m –{' '}
+                              {formatLimitDuration(MAX_APP_LIMIT_MINUTES)}
                             </span>
                             <label className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-1.5 text-xs font-bold text-[var(--ink)]">
                               <input
@@ -1344,7 +1480,9 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                                 type="number"
                                 value={limit}
                               />
-                              <span className="text-[11px] font-semibold text-[var(--muted)]">min</span>
+                              <span className="text-[11px] font-semibold text-[var(--muted)]">
+                                min
+                              </span>
                             </label>
                           </div>
                         </div>
@@ -1383,7 +1521,8 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                       )}
                     </div>
                     <p className="mt-2 text-[10px] font-semibold text-[var(--muted)]">
-                      Showing {filteredApps.length} of {INSTALLED_APPS.length} apps · Tap an app to edit
+                      Showing {filteredApps.length} of {INSTALLED_APPS.length} apps · Tap an app to
+                      edit
                     </p>
                   </div>
 
@@ -1419,8 +1558,12 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                               {app.mark}
                             </span>
                             <div className="min-w-0 flex-1">
-                              <strong className="block truncate text-xs font-bold">{app.name}</strong>
-                              <span className="text-[10px] text-[var(--muted)]">{app.category}</span>
+                              <strong className="block truncate text-xs font-bold">
+                                {app.name}
+                              </strong>
+                              <span className="text-[10px] text-[var(--muted)]">
+                                {app.category}
+                              </span>
                             </div>
                             <span
                               className={`rounded-lg bg-[var(--card)] px-2.5 py-1 font-[Manrope] text-[11px] font-extrabold ${
@@ -1444,7 +1587,9 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                 {selectedLimitApp ? (
                   <button
                     className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2 font-[Manrope] text-xs font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
-                    onClick={() => updateAppLimit(selectedLimitApp.name, selectedLimitApp.defaultLimit)}
+                    onClick={() =>
+                      updateAppLimit(selectedLimitApp.name, selectedLimitApp.defaultLimit)
+                    }
                     type="button"
                   >
                     Reset to {formatLimitDuration(selectedLimitApp.defaultLimit)}
@@ -1460,7 +1605,9 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                 )}
                 <button
                   className="rounded-xl bg-[#113f51] px-4 py-2 font-[Manrope] text-xs font-bold text-white transition hover:opacity-90"
-                  onClick={selectedLimitApp ? () => setSelectedLimitAppName(null) : closeLimitsModal}
+                  onClick={
+                    selectedLimitApp ? () => setSelectedLimitAppName(null) : closeLimitsModal
+                  }
                   type="button"
                 >
                   Done
@@ -1503,7 +1650,9 @@ export default function App({
       createdAt: '5m ago',
     },
   ])
-  const [currentUser, setCurrentUser] = useState<SocialUser>(() => socialData.currentUser ?? DEFAULT_CURRENT_USER)
+  const [currentUser, setCurrentUser] = useState<SocialUser>(
+    () => socialData.currentUser ?? DEFAULT_CURRENT_USER,
+  )
   const [focusTasks, setFocusTasks] = useState<FocusTask[]>(INITIAL_FOCUS_TASKS)
   const [nextTaskId, setNextTaskId] = useState(INITIAL_FOCUS_TASKS.length + 1)
   const [darkMode, setDarkMode] = useState(initialDarkMode)
@@ -1513,7 +1662,9 @@ export default function App({
   const [isFocusSessionActive, setIsFocusSessionActive] = useState(false)
   const [dailyStudyHours, setDailyStudyHours] = useState(4)
   const [studyLengthMinutes, setStudyLengthMinutes] = useState(60)
-  const [pausedApps, setPausedApps] = useState<Set<string>>(() => new Set(['Instagram', 'TikTok', 'Discord']))
+  const [pausedApps, setPausedApps] = useState<Set<string>>(
+    () => new Set(['Instagram', 'TikTok', 'Discord']),
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -1533,9 +1684,10 @@ export default function App({
       const storedState = await loadLocalUserState()
       if (cancelled) return
       const legacyPengies = Number(await getItem('glacier-pengies'))
-      const storedPengies = Number.isFinite(legacyPengies) && legacyPengies > 0
-        ? legacyPengies
-        : storedState.currentUser.pengies
+      const storedPengies =
+        Number.isFinite(legacyPengies) && legacyPengies > 0
+          ? legacyPengies
+          : storedState.currentUser.pengies
       const initialNow = Date.now()
       const storedNextPayout =
         Number(await getItem('glacier-next-payout')) || initialNow + PENGIES_INTERVAL
@@ -1577,7 +1729,18 @@ export default function App({
       await setItem('glacier-pengies', String(pengies))
       await setItem('glacier-next-payout', String(nextPayout))
     })()
-  }, [completedTasks, currentUser, dailyStudyHours, darkMode, focusTasks, nextPayout, nextTaskId, pausedApps, pengies, studyLengthMinutes])
+  }, [
+    completedTasks,
+    currentUser,
+    dailyStudyHours,
+    darkMode,
+    focusTasks,
+    nextPayout,
+    nextTaskId,
+    pausedApps,
+    pengies,
+    studyLengthMinutes,
+  ])
 
   const payoutMinutes = Math.max(0, Math.ceil((nextPayout - currentTime) / 60_000))
   const payoutLabel = `${Math.floor(payoutMinutes / 60)}h ${payoutMinutes % 60}m`
@@ -1591,7 +1754,7 @@ export default function App({
   }
 
   const activeStoleNotification = notifications.find(
-    (item): item is Extract<AppNotification, { type: 'stole' }> => item.type === 'stole'
+    (item): item is Extract<AppNotification, { type: 'stole' }> => item.type === 'stole',
   )
   const pendingTheft = activeStoleNotification
     ? {
@@ -1688,7 +1851,8 @@ export default function App({
             onNextTaskIdChange={setNextTaskId}
             onSessionChange={setIsFocusSessionActive}
             onTaskToggle={(taskId, completed) => {
-              const taskNumber = taskId <= TOTAL_DAILY_TASKS ? taskId : ((taskId - 1) % TOTAL_DAILY_TASKS) + 1
+              const taskNumber =
+                taskId <= TOTAL_DAILY_TASKS ? taskId : ((taskId - 1) % TOTAL_DAILY_TASKS) + 1
               setCompletedTasks((current) => {
                 const next = new Set(current)
                 if (completed) next.add(taskNumber)
@@ -1704,9 +1868,7 @@ export default function App({
             dailyStudyHours={dailyStudyHours}
             data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
             onDailyStudyHoursChange={setDailyStudyHours}
-            onProfileChange={(updates) =>
-              setCurrentUser((prev) => ({ ...prev, ...updates }))
-            }
+            onProfileChange={(updates) => setCurrentUser((prev) => ({ ...prev, ...updates }))}
             onStudyLengthChange={setStudyLengthMinutes}
             onPausedAppsChange={setPausedApps}
             pausedApps={pausedApps}
@@ -1750,7 +1912,11 @@ export default function App({
 
             <section className="quick-actions" aria-label="Quick actions">
               {[
-                ['check', 'Tasks for today', `${Math.max(TOTAL_DAILY_TASKS - completedTasks.size, 0)} ready`],
+                [
+                  'check',
+                  'Tasks for today',
+                  `${Math.max(TOTAL_DAILY_TASKS - completedTasks.size, 0)} ready`,
+                ],
               ].map(([icon, title, caption]) => (
                 <button
                   className="quick-card quick-card-grid"
@@ -1777,8 +1943,8 @@ export default function App({
 
             {rewardsOpen &&
               createPortal(
-                  <div
-                    className={`fixed inset-0 z-[100] grid place-items-center bg-[#102d3b]/35 p-5 backdrop-blur-sm ${darkMode ? 'dark-mode' : ''}`}
+                <div
+                  className={`fixed inset-0 z-[100] grid place-items-center bg-[#102d3b]/35 p-5 backdrop-blur-sm ${darkMode ? 'dark-mode' : ''}`}
                   onMouseDown={(event) => {
                     if (event.target === event.currentTarget) setRewardsOpen(false)
                   }}
@@ -1827,7 +1993,6 @@ export default function App({
                   <span style={{ width: '72%' }} />
                 </div>
               </section>
-
             </div>
 
             <WeeklyLeaderboard data={{ ...socialData, currentUser: { ...currentUser, pengies } }} />

@@ -91,7 +91,13 @@ export const DUMMY_SOCIAL_DATA: SocialData = {
 export const INITIAL_FOCUS_TASKS: FocusTask[] = [
   { id: 1, title: 'Outline the project brief', estimateMinutes: 10, dueDate: '', spentMinutes: 0 },
   { id: 2, title: 'Review today’s priorities', estimateMinutes: 10, dueDate: '', spentMinutes: 0 },
-  { id: 3, title: 'Prepare notes for the next session', estimateMinutes: 5, dueDate: '', spentMinutes: 0 },
+  {
+    id: 3,
+    title: 'Prepare notes for the next session',
+    estimateMinutes: 5,
+    dueDate: '',
+    spentMinutes: 0,
+  },
 ]
 
 export type LocalUserState = {
@@ -132,7 +138,10 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
 
     const currentUser: SocialUser = {
       id: typeof user?.id === 'string' && user.id ? user.id : DEFAULT_CURRENT_USER.id,
-      name: typeof user?.name === 'string' && user.name.trim() ? user.name.slice(0, 60) : DEFAULT_CURRENT_USER.name,
+      name:
+        typeof user?.name === 'string' && user.name.trim()
+          ? user.name.slice(0, 60)
+          : DEFAULT_CURRENT_USER.name,
       username:
         typeof user?.username === 'string' && user.username.trim()
           ? user.username.trim().toLowerCase().slice(0, 40)
@@ -142,7 +151,9 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
           ? user.avatarColor
           : DEFAULT_CURRENT_USER.avatarColor,
       leaderboardScore:
-        typeof user?.leaderboardScore === 'number' && Number.isFinite(user.leaderboardScore) && user.leaderboardScore >= 0
+        typeof user?.leaderboardScore === 'number' &&
+        Number.isFinite(user.leaderboardScore) &&
+        user.leaderboardScore >= 0
           ? user.leaderboardScore
           : DEFAULT_CURRENT_USER.leaderboardScore,
       pengies:
@@ -172,7 +183,9 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
       : DEFAULT_LOCAL_USER_STATE.pausedApps
 
     const completedTasks = Array.isArray(parsed.completedTasks)
-      ? parsed.completedTasks.filter((item): item is number => typeof item === 'number' && Number.isInteger(item))
+      ? parsed.completedTasks.filter(
+          (item): item is number => typeof item === 'number' && Number.isInteger(item),
+        )
       : DEFAULT_LOCAL_USER_STATE.completedTasks
 
     const focusTasks = Array.isArray(parsed.focusTasks)
@@ -189,11 +202,14 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
 
     const maxTaskId = focusTasks.reduce((max, task) => Math.max(max, task.id), 0)
     const nextTaskId =
-      typeof parsed.nextTaskId === 'number' && Number.isInteger(parsed.nextTaskId) && parsed.nextTaskId > maxTaskId
+      typeof parsed.nextTaskId === 'number' &&
+      Number.isInteger(parsed.nextTaskId) &&
+      parsed.nextTaskId > maxTaskId
         ? parsed.nextTaskId
         : maxTaskId + 1
 
-    const darkMode = typeof parsed.darkMode === 'boolean' ? parsed.darkMode : DEFAULT_LOCAL_USER_STATE.darkMode
+    const darkMode =
+      typeof parsed.darkMode === 'boolean' ? parsed.darkMode : DEFAULT_LOCAL_USER_STATE.darkMode
 
     return {
       currentUser,

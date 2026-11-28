@@ -69,8 +69,8 @@ env (next.config.ts) but grep found it unused in `src/` — likely harmless.
 ## Reproduction commands already proven to work
 
 Start static server:
-    cd /home/april/glacier/out && python3 -m http.server 4173
-Then load in browser:  http://localhost:4173/
+cd /home/april/glacier/out && python3 -m http.server 4173
+Then load in browser: http://localhost:4173/
 
 ## The decisive next question for whoever picks this up
 

@@ -67,14 +67,13 @@ function PausedScreenContent() {
                 style={{ width: `${progress}%` }}
               />
             </div>
-            <p className="mt-4 text-xs text-cyan-100/75">
-              Take a breath before continuing.
-            </p>
+            <p className="mt-4 text-xs text-cyan-100/75">Take a breath before continuing.</p>
           </div>
         ) : (
           <div className="mt-8">
             <p className="mb-5 text-sm text-cyan-100">
-              Would you still like to use the app? A <strong className="font-extrabold text-white">penalty</strong> will be given.
+              Would you still like to use the app? A{' '}
+              <strong className="font-extrabold text-white">penalty</strong> will be given.
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Link

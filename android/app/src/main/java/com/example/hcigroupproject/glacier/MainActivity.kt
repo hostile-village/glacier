@@ -5,7 +5,10 @@ import com.getcapacitor.BridgeActivity
 
 class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
+        // Must register before super.onCreate() — the bridge is built inside
+        // BridgeActivity.onCreate via load(), and plugins added to the builder
+        // afterwards never reach the bridge.
         registerPlugin(GlacierPlugin::class.java)
+        super.onCreate(savedInstanceState)
     }
 }

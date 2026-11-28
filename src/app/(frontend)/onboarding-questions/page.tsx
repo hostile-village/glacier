@@ -8,7 +8,9 @@ export default function OnboardingQuestionsPage() {
           G
         </div>
         <div className="mt-10">
-          <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-cyan-700">Welcome to Glacier</p>
+          <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-cyan-700">
+            Welcome to Glacier
+          </p>
           <h1 className="mt-3 font-[Manrope] text-3xl font-extrabold leading-tight tracking-[-.045em]">
             USER BEHAVIOUR &amp; PRODUCTIVITY ASSESSMENT
           </h1>

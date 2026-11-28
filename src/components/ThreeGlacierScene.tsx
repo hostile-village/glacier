@@ -34,21 +34,81 @@ function getSkyTheme(): SkyTheme {
   const time = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
   if (hour >= 5 && hour < 7.5) {
-    return { label: `${time} · Dawn`, top: '#6f92c8', middle: '#c9b3d6', horizon: '#f8c3a5', fog: 0xe6c8be, light: 0xffcfb0, water: 0x2b7fa3, night: false, sun: [7, 4.5, -5] }
+    return {
+      label: `${time} · Dawn`,
+      top: '#6f92c8',
+      middle: '#c9b3d6',
+      horizon: '#f8c3a5',
+      fog: 0xe6c8be,
+      light: 0xffcfb0,
+      water: 0x2b7fa3,
+      night: false,
+      sun: [7, 4.5, -5],
+    }
   }
   if (hour >= 7.5 && hour < 11) {
-    return { label: `${time} · Morning`, top: '#63b3eb', middle: '#a6daf8', horizon: '#e4f4ff', fog: 0xd6eefc, light: 0xfff8eb, water: 0x268fc2, night: false, sun: [6, 9, 5] }
+    return {
+      label: `${time} · Morning`,
+      top: '#63b3eb',
+      middle: '#a6daf8',
+      horizon: '#e4f4ff',
+      fog: 0xd6eefc,
+      light: 0xfff8eb,
+      water: 0x268fc2,
+      night: false,
+      sun: [6, 9, 5],
+    }
   }
   if (hour >= 11 && hour < 16.5) {
-    return { label: `${time} · Day`, top: '#3c9be0', middle: '#8ad0fa', horizon: '#ddf2ff', fog: 0xd0ecfc, light: 0xfffdf5, water: 0x1e88bd, night: false, sun: [4, 12, 5] }
+    return {
+      label: `${time} · Day`,
+      top: '#3c9be0',
+      middle: '#8ad0fa',
+      horizon: '#ddf2ff',
+      fog: 0xd0ecfc,
+      light: 0xfffdf5,
+      water: 0x1e88bd,
+      night: false,
+      sun: [4, 12, 5],
+    }
   }
   if (hour >= 16.5 && hour < 19.25) {
-    return { label: `${time} · Sunset`, top: '#4f62a6', middle: '#c97c8e', horizon: '#ffaa78', fog: 0xe8a58f, light: 0xffb380, water: 0x2a6c94, night: false, sun: [-7, 4, -4] }
+    return {
+      label: `${time} · Sunset`,
+      top: '#4f62a6',
+      middle: '#c97c8e',
+      horizon: '#ffaa78',
+      fog: 0xe8a58f,
+      light: 0xffb380,
+      water: 0x2a6c94,
+      night: false,
+      sun: [-7, 4, -4],
+    }
   }
   if (hour >= 19.25 && hour < 21) {
-    return { label: `${time} · Dusk`, top: '#1a2547', middle: '#364575', horizon: '#75658e', fog: 0x454a70, light: 0xc2cfff, water: 0x18486e, night: true, sun: [-6, 7, -5] }
+    return {
+      label: `${time} · Dusk`,
+      top: '#1a2547',
+      middle: '#364575',
+      horizon: '#75658e',
+      fog: 0x454a70,
+      light: 0xc2cfff,
+      water: 0x18486e,
+      night: true,
+      sun: [-6, 7, -5],
+    }
   }
-  return { label: `${time} · Night`, top: '#0a1226', middle: '#152547', horizon: '#27416b', fog: 0x1a2d4f, light: 0xd6e6ff, water: 0x103859, night: true, sun: [-5, 9, -6] }
+  return {
+    label: `${time} · Night`,
+    top: '#0a1226',
+    middle: '#152547',
+    horizon: '#27416b',
+    fog: 0x1a2d4f,
+    light: 0xd6e6ff,
+    water: 0x103859,
+    night: true,
+    sun: [-5, 9, -6],
+  }
 }
 
 function makePenguin(index: number) {
@@ -56,11 +116,27 @@ function makePenguin(index: number) {
   const body = new THREE.Group()
   root.add(body)
 
-  const black = new THREE.MeshStandardMaterial({ color: 0x20262b, roughness: 0.76, flatShading: true })
-  const cream = new THREE.MeshStandardMaterial({ color: 0xf4f0e8, roughness: 0.8, flatShading: true })
-  const orange = new THREE.MeshStandardMaterial({ color: 0xf2761b, roughness: 0.58, flatShading: true })
+  const black = new THREE.MeshStandardMaterial({
+    color: 0x20262b,
+    roughness: 0.76,
+    flatShading: true,
+  })
+  const cream = new THREE.MeshStandardMaterial({
+    color: 0xf4f0e8,
+    roughness: 0.8,
+    flatShading: true,
+  })
+  const orange = new THREE.MeshStandardMaterial({
+    color: 0xf2761b,
+    roughness: 0.58,
+    flatShading: true,
+  })
   const accentColors = [0xc93b3b, 0x315d94, 0x2f946d, 0xe0a329, 0x8b64c5]
-  const accent = new THREE.MeshStandardMaterial({ color: accentColors[index % accentColors.length], roughness: 0.72, flatShading: true })
+  const accent = new THREE.MeshStandardMaterial({
+    color: accentColors[index % accentColors.length],
+    roughness: 0.72,
+    flatShading: true,
+  })
 
   const torso = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 7), black)
   torso.scale.set(0.84, 1.15, 0.78)
@@ -204,7 +280,13 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     renderer.domElement.setAttribute('aria-hidden', 'true')
     mount.prepend(renderer.domElement)
 
-    scene.add(new THREE.HemisphereLight(theme.night ? 0x7090c9 : 0xffffff, theme.night ? 0x183452 : 0x6cb8de, 0.9))
+    scene.add(
+      new THREE.HemisphereLight(
+        theme.night ? 0x7090c9 : 0xffffff,
+        theme.night ? 0x183452 : 0x6cb8de,
+        0.9,
+      ),
+    )
     const sunlight = new THREE.DirectionalLight(theme.light, theme.night ? 0.62 : 1)
     sunlight.position.set(...theme.sun)
     sunlight.castShadow = true
@@ -233,7 +315,17 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       }
       const starGeometry = new THREE.BufferGeometry()
       starGeometry.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-      scene.add(new THREE.Points(starGeometry, new THREE.PointsMaterial({ color: 0xffffff, size: 0.15, transparent: true, opacity: 0.8 })))
+      scene.add(
+        new THREE.Points(
+          starGeometry,
+          new THREE.PointsMaterial({
+            color: 0xffffff,
+            size: 0.15,
+            transparent: true,
+            opacity: 0.8,
+          }),
+        ),
+      )
     }
 
     const waterGeometry = new THREE.PlaneGeometry(60, 60, 28, 28)
@@ -244,7 +336,14 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     )
     const water = new THREE.Mesh(
       waterGeometry,
-      new THREE.MeshStandardMaterial({ color: theme.water, roughness: 0.26, metalness: 0.12, flatShading: true, transparent: true, opacity: 0.9 }),
+      new THREE.MeshStandardMaterial({
+        color: theme.water,
+        roughness: 0.26,
+        metalness: 0.12,
+        flatShading: true,
+        transparent: true,
+        opacity: 0.9,
+      }),
     )
     water.position.y = -0.34
     water.receiveShadow = true
@@ -255,9 +354,21 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     world.add(glacier)
     scene.add(world)
 
-    const snow = new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.72, flatShading: true })
-    const ice = new THREE.MeshStandardMaterial({ color: 0x9ee5f8, roughness: 0.45, flatShading: true })
-    const deepIce = new THREE.MeshStandardMaterial({ color: 0x42b4d5, roughness: 0.5, flatShading: true })
+    const snow = new THREE.MeshStandardMaterial({
+      color: 0xf4faff,
+      roughness: 0.72,
+      flatShading: true,
+    })
+    const ice = new THREE.MeshStandardMaterial({
+      color: 0x9ee5f8,
+      roughness: 0.45,
+      flatShading: true,
+    })
+    const deepIce = new THREE.MeshStandardMaterial({
+      color: 0x42b4d5,
+      roughness: 0.5,
+      flatShading: true,
+    })
     const top = new THREE.Mesh(new THREE.CylinderGeometry(2.65, 2.78, 0.3, 11), snow)
     top.castShadow = true
     top.receiveShadow = true
@@ -271,9 +382,16 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     keel.position.y = -1.58
     glacier.add(keel)
 
-    const obstaclePositions = [[-1.75, -1.2, 0.48, 0.9], [1.7, -1.3, 0.52, 1.05], [0.2, -2, 0.38, 0.7]] as const
+    const obstaclePositions = [
+      [-1.75, -1.2, 0.48, 0.9],
+      [1.7, -1.3, 0.52, 1.05],
+      [0.2, -2, 0.38, 0.7],
+    ] as const
     for (const [x, z, radius, height] of obstaclePositions) {
-      const peak = new THREE.Mesh(new THREE.ConeGeometry(radius, height, 5), Math.random() > 0.5 ? ice : snow)
+      const peak = new THREE.Mesh(
+        new THREE.ConeGeometry(radius, height, 5),
+        Math.random() > 0.5 ? ice : snow,
+      )
       peak.position.set(x, height * 0.42, z)
       peak.castShadow = true
       glacier.add(peak)
@@ -282,7 +400,7 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     const agents: PenguinAgent[] = []
     let glacierScale = 1
     let targetScale = 1
-    const walkRadius = () => (2.05 * glacierScale)
+    const walkRadius = () => 2.05 * glacierScale
     const pickTarget = (agent: PenguinAgent) => {
       const angle = Math.random() * Math.PI * 2
       const distance = Math.sqrt(Math.random()) * walkRadius()
@@ -294,7 +412,13 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       const distance = 0.4 + Math.random() * 1.25
       rig.root.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance)
       world.add(rig.root)
-      const agent: PenguinAgent = { ...rig, target: new THREE.Vector2(), speed: 0.42 + Math.random() * 0.2, phase: Math.random() * Math.PI * 2, wait: 0 }
+      const agent: PenguinAgent = {
+        ...rig,
+        target: new THREE.Vector2(),
+        speed: 0.42 + Math.random() * 0.2,
+        phase: Math.random() * Math.PI * 2,
+        wait: 0,
+      }
       pickTarget(agent)
       agents.push(agent)
       targetScale = 1 + Math.max(0, agents.length - 5) * 0.1
@@ -354,7 +478,12 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       const positions = waterGeometry.attributes.position
       const time = now * 0.0016
       for (let index = 0; index < positions.count; index += 1) {
-        positions.setY(index, waterBase[index] + Math.sin(positions.getX(index) * 0.65 + time) * 0.045 + Math.cos(positions.getZ(index) * 0.55 + time * 0.85) * 0.04)
+        positions.setY(
+          index,
+          waterBase[index] +
+            Math.sin(positions.getX(index) * 0.65 + time) * 0.045 +
+            Math.cos(positions.getZ(index) * 0.55 + time * 0.85) * 0.04,
+        )
       }
       positions.needsUpdate = true
 
@@ -364,7 +493,11 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       yaw += (targetYaw - yaw) * Math.min(1, delta * 10)
       pitch += (targetPitch - pitch) * Math.min(1, delta * 10)
       const distance = 7.4 * (0.65 + 0.35 * glacierScale)
-      camera.position.set(Math.sin(yaw) * Math.cos(pitch) * distance, Math.sin(pitch) * distance + 0.35, Math.cos(yaw) * Math.cos(pitch) * distance)
+      camera.position.set(
+        Math.sin(yaw) * Math.cos(pitch) * distance,
+        Math.sin(pitch) * distance + 0.35,
+        Math.cos(yaw) * Math.cos(pitch) * distance,
+      )
       camera.lookAt(0, -0.05, 0)
 
       for (const agent of agents) {
@@ -471,14 +604,34 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
         onClick={toggleMaximize}
       >
         {isMaximized ? (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <polyline points="4 14 10 14 10 20" />
             <polyline points="20 10 14 10 14 4" />
             <line x1="14" y1="10" x2="21" y2="3" />
             <line x1="3" y1="21" x2="10" y2="14" />
           </svg>
         ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
             <polyline points="15 3 21 3 21 9" />
             <polyline points="9 21 3 21 3 15" />
             <line x1="21" y1="3" x2="14" y2="10" />

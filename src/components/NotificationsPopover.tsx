@@ -144,9 +144,7 @@ export function NotificationsPopover({
               <li
                 key={item.id}
                 className={`flex items-start gap-3 rounded-xl border p-3 transition-colors ${
-                  darkMode
-                    ? 'border-[#334070] bg-[#1c2447]/80'
-                    : 'border-[#d8eef5] bg-[#f4fbfd]'
+                  darkMode ? 'border-[#334070] bg-[#1c2447]/80' : 'border-[#d8eef5] bg-[#f4fbfd]'
                 }`}
               >
                 <span
@@ -158,9 +156,7 @@ export function NotificationsPopover({
                   ★
                 </span>
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-bold leading-snug">
-                    {item.taskName} review incoming!
-                  </p>
+                  <p className="text-xs font-bold leading-snug">{item.taskName} review incoming!</p>
                   <p className="mt-1 text-[10px] opacity-60">{item.createdAt}</p>
                 </div>
                 <button
