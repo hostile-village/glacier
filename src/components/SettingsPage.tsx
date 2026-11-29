@@ -418,8 +418,8 @@ export function SettingsPage({
                   <span>
                     <strong className="block text-[11px]">App watcher</strong>
                     <small className="mt-1 block text-[9px] leading-4 text-[var(--muted)]">
-                      Watches apps opening and shows the pause screen. Restarts
-                      itself after a reboot.
+                      Watches apps opening and shows the pause screen. Restarts itself after a
+                      reboot.
                     </small>
                   </span>
                   {watcherRunning ? (
@@ -439,8 +439,8 @@ export function SettingsPage({
                 <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
                   <strong className="block text-[11px]">Battery optimization</strong>
                   <small className="mt-1 block text-[9px] leading-4 text-[var(--muted)]">
-                    Phones save battery by killing background apps. Exempting
-                    Glacier stops the system from killing the watcher.
+                    Phones save battery by killing background apps. Exempting Glacier stops the
+                    system from killing the watcher.
                   </small>
                   <div className="mt-3">
                     {batteryExempt === null ? (

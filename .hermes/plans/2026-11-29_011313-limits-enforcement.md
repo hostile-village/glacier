@@ -1,20 +1,39 @@
 # Glacier — Per-App Limits: Storage + Enforcement Plan
 
-Status: DESIGN INTERVIEW (grilling session) — PAUSED by user.
+Status: DESIGN INTERVIEW (grilling session) — COMPLETE 2026-11-29. Design
+tree empty; all rounds answered. Awaiting the user's final confirmation of
+shared understanding before any implementation. Note (round 4): the
+PauseDecider refactor is explicitly DROPPED — no extraction, no new JUnit
+tests; the limit gate stays inline in AppWatcherService.onWatchTick.
 Last updated: 2026-11-29.
-Plan written against: branch `android-deploy`, commit 44b9f13, clean tree.
+Plan written against: branch `android-deploy`, commit 44b9f13, clean tree
+(pre-merge); re-validated at commits a90e566 (merged) + 3b13968 (whitelist
+indicator).
 
-## IMPORTANT — new code is being merged
+## Post-merge re-validation (done 2026-11-29)
 
-The user is about to merge new code into this repo. That code may change things
-that are directly related to this plan. Treat every decision and question below
-as VALID ONLY AGAINST THE PRE-MERGE CODE. Before implementing anything:
+The merge landed (a90e566) and the whitelist indicator shipped after it
+(3b13968). All blast-radius files were re-read against the merged tree.
+Deltas vs. the pre-merge assumptions:
 
-1. Re-read the files in "Blast radius" against the merged tree.
-2. Re-validate each decision (storage key, plugin contract, watcher gate,
-   overlay URL, onboarding wiring) against whatever the merge changed.
-3. Where the merged code contradicts a decision here, STOP and ask the user —
-   do not silently reconcile.
+- Decision 7 is IMPLEMENTED: `GlacierPlugin.getWhitelist()` +
+  `UNBLOCKABLE_PACKAGES` as a public `val`, badge + locked editor controls,
+  web hydration on App mount. No work remains there.
+- Decisions 1, 2, 5, 6 are NOT implemented. The limits editor
+  (src/components/GlacierApp.tsx `UsageContent`) is name-keyed React state
+  labeled "preview-only and not saved yet"; presets and "Reset defaults"
+  still exist (contradicting locked decision 4 — resolved in round 3 Q1).
+- The watcher still overlays every open with `?app=<label>` only, so finding
+  2's bug (overlay countdown always reads the 2 s default: the raw WebView
+  has no Capacitor bridge and a separate empty localStorage) is LIVE.
+- `getUsageStats` returns labels only (no packageName); usage rows join the
+  catalog by NAME today.
+- Onboarding pages are still empty shells (round 3: OUT of scope, Q8).
+- Archived plan 2026-11-29_135138-steady-state-repause (PauseDecider) was
+  NEVER applied; the steady-state re-pause behavior it was about already
+  exists inline in onWatchTick (PAUSE_INTERVAL_MS / DECLINED_RECHECK_MS
+  intact). Per round 4 the refactor is dropped entirely — no extraction, no
+  new JUnit tests; the limit gate will be implemented inline.
 
 ## Goal
 
@@ -58,6 +77,46 @@ as VALID ONLY AGAINST THE PRE-MERGE CODE. Before implementing anything:
    UNBLOCKABLE_PACKAGES + resolved launcher + Glacier itself. The whitelisted
    flag is computed per-app in Kotlin from that single native source, so the UI
    can't drift from enforcement. Not user-writable.
+
+## Decisions (locked in grilling, round 3 — 2026-11-29)
+
+8. Defaults — EMPTY confirmed (Q1). Presets are removed: no defaultLimit per
+   app, `DEFAULT_APP_LIMITS` gone, "Reset defaults" button removed. Every app
+   starts at "No limit"; the map fills only from the user's explicit edits
+   (questionnaire later, out of scope). Enforcement is dormant until the user
+   sets at least one limit.
+9. Package-keyed identity everywhere (Q2). `getUsageStats` gains a
+   `packageName` per app (native + TS types + summary). Web joins usage →
+   catalog by package with label fallback; duplicate labels in the display
+   are acceptable. Limits map stays `Record<packageName, minutes | null>`.
+10. Persistence — auto-save (Q3): every editor change writes the whole
+    `glacier_app_limits_v1` map through storage.ts. "Preview-only" copy is
+    removed; there is no Save button.
+11. Enforcement — state-based, every tick (Q4): the overlay fires when the
+    foreground app has a limit AND today's usage ≥ limit, subject to the
+    quiet windows (10 min after "continue", 30 s after "nevermind"). No
+    throttling — simplicity over performance; the per-second tick reads
+    limits + pause_seconds from SharedPreferences and queries today's usage
+    for the foreground package. Whitelist/self/launcher gate stays first.
+    Crossing the limit mid-session is caught on the next tick.
+12. Overlay copy (Q5): the paused countdown screen renders a one-line limit
+    context ("You've used 75m of your 60m Instagram limit") from the URL-fed
+    params, and the countdown uses the URL-fed pause seconds.
+13. Catalog (Q6/Q11 + Q7/Q13): ship `getAppCatalog` — launcher-visible apps
+    (queryIntentActivities MAIN+LAUNCHER), dedupe by package, per-app
+    packageName / label / whitelisted / todayMinutes. The web preview
+    fallback (no native plugin) is an obviously-fake list — "app 1",
+    "app 2", "app 3" — NOT the current Figma-named list. The Figma
+    INSTALLED_APPS registry is deleted. Presentation on device (Q-A): the
+    editor lists the catalog alphabetically, one deterministic palette color
+    per package (hash of packageName), no category chips, each row shows
+    today's minutes.
+14. Onboarding (Q8): OUT of scope for this plan. No derive contract, no write
+    path, no wiring — the questionnaire design lands first, then a future
+    plan plugs answers → limits into the now-existing storage key.
+15. Home breakdown scope (Q-B): stays top-6 by minutes — no union with limited
+    apps. A limited app outside the top 6 shows no %-of-limit bar in the
+    breakdown; its limit still enforces in the watcher.
 
 ## Key findings (verified this session)
 
@@ -104,63 +163,61 @@ as VALID ONLY AGAINST THE PRE-MERGE CODE. Before implementing anything:
 
 ## Proposed architecture
 
-- Kotlin: new plugin method (working name `getAppCatalog`) returning per-app:
-  `packageName`, `label`, `whitelisted: boolean`, `todayMinutes`. Whitelisted
-  from UNBLOCKABLE_PACKAGES + launcher + own package.
+- Kotlin: `getAppCatalog` returning per launcher-visible app: `packageName`,
+  `label`, `whitelisted: boolean`, `todayMinutes` (whitelisted flag from
+  UNBLOCKABLE_PACKAGES + resolved launcher + own package). `getUsageStats`
+  additionally returns `packageName` per entry (decision 9).
 - Web: `Record<packageName, minutes | null>` under `glacier_app_limits_v1`;
   versioned key + one shared parse/validate helper (no schema/events in
-  storage.ts today — components re-read on mount; whole-map writes).
-- Watcher: on each open transition AND cadence re-check: read limits +
-  pause_seconds from SharedPreferences; if app has a limit and today ≥ limit →
-  showOverlay with `?app=<label>&limit=<min>&used=<min>&pause=<seconds>`.
-  Whitelist/self/unblockable check stays first.
-- Overlay pages: render entirely from URL params in the overlay context; keep
-  the existing flow. storage.ts fallback only when params absent (dev).
-- Limits UI: catalog-driven list (see Q11), whitelisted = badge + locked;
-  keep the Figma look as label-matched colors/categories/marks with palette
-  fallback; existing search input covers the longer list.
+  storage.ts today — components re-read on mount; whole-map auto-saves,
+  decision 10).
+- Watcher: every tick (state-based, decision 11), after the whitelist gate:
+  read limits + pause_seconds from SharedPreferences and query today's usage
+  for the foreground package; if the app has a limit and usage ≥ limit and no
+  quiet window is active → showOverlay with
+  `?app=<label>&limit=<min>&used=<min>&pause=<seconds>`. Mid-session crossing
+  is caught on the next tick. The gate stays inline in onWatchTick — no
+  PauseDecider extraction (round 4).
+- Overlay pages: render entirely from URL params in the overlay context
+  (countdown from pause; one context line from limit/used); keep the existing
+  flow. storage.ts fallback only when params absent (dev/preview).
+- Limits UI: catalog-driven (decision 13). On device: real launcher catalog,
+  whitelisted = badge + locked, deterministic palette color per package, no
+  categories (none exist natively), search covers the list. Off-native
+  preview: obviously-fake "app 1 / app 2 / app 3" fallback.
 
-## Blast radius (files this plan touches — RE-READ AFTER MERGE)
+## Blast radius (re-read post-merge; re-validated 2026-11-29)
 
-- android/app/src/main/java/.../AppWatcherService.kt (trigger gate, overlay URL)
-- android/app/src/main/java/.../GlacierPlugin.kt (new catalog method)
-- android/app/src/main/java/.../UsageSummarizer.kt, MainActivity.kt (likely
-  unchanged — verify)
-- src/lib/storage.ts (limits key + parse helpers)
-- src/lib/usage.ts, src/lib/capacitor.ts (catalog types + client)
-- src/components/GlacierApp.tsx (limits UI: remove INSTALLED_APPS, whitelist
-  badge/lock, persist on change, load on mount)
-- src/app/(frontend)/paused/* (URL-fed rendering)
-- src/app/(frontend)/onboarding-questions*.tsx (Q12 wiring)
-- src/components/SettingsPage.tsx (pause seconds — unchanged, feeds overlay URL)
+- android/app/src/main/java/.../AppWatcherService.kt (state-based trigger gate,
+  SharedPreferences limits read, usage query at tick, overlay URL params)
+- android/app/src/main/java/.../GlacierPlugin.kt (getAppCatalog; getUsageStats
+  - packageName)
+- android/app/src/main/java/.../UsageSummarizer.kt (package-keyed AppStat)
+- src/lib/storage.ts (glacier_app_limits_v1 parse/validate helpers)
+- src/lib/usage.ts, src/lib/capacitor.ts, src/lib/whitelist.ts (catalog types,
+  package-keyed joins)
+- src/components/GlacierApp.tsx (catalog-driven limits UI: delete
+  INSTALLED_APPS/DEFAULT_APP_LIMITS/reset, fake web fallback, auto-save,
+  load on mount)
+- src/app/(frontend)/paused/* (URL-fed rendering: app, limit, used, pause)
+- src/components/SettingsPage.tsx (pause seconds — unchanged; the watcher
+  reads the key natively and passes it in the URL)
 
-## Remaining questions (unanswered — round 3, grilling paused)
+## Resolved — round 3 (2026-11-29)
 
-Q11 — Catalog = launcher-visible apps only (per finding 5): queryIntentActivities
-(MAIN+LAUNCHER), dedupe by package, whitelist flag per entry; Settings/Phone
-appear naturally with badges; icon-less system components stay out of the list.
-Recommendation: YES.
+Q11 (catalog): YES — launcher-visible catalog via getAppCatalog. [decision 13]
+Q12 (onboarding): NO mechanism now — wait for the designed questions. [14]
+Q13 (preview fallback): (a) dev-only fallback, but obviously fake: "app 1 /
+app 2 / app 3" entries, never the Figma-named list. [13]
+New decisions this round: defaults empty (Q1), package-keyed usage (Q2),
+auto-save (Q3), state-based every-tick enforcement (Q4), overlay limit
+context line (Q5). See "Decisions (locked in grilling, round 3)".
 
-Q12 — Onboarding wiring (decision: wire it now, but pages are empty shells):
-(a) design the questionnaire questions + answers→limits mapping myself as part
-of this task; or (b) build the write path + a typed derive contract
-(answers_in → limits map, e.g. per-app target minutes + a distracting-app
-picker) with documented structure, and the Figma-designed questions plug into
-it when they land. Recommendation: (b) — mechanism before questions; question
-UI/copy stays theirs.
+## Post-merge todo — DONE (2026-11-29)
 
-Q13 — Browser/preview fallback for the limits editor: the catalog comes from
-the Kotlin plugin, which only exists on device. (a) keep a small static list
-strictly as a dev-only fallback (clearly marked, used only when the plugin
-catalog is unavailable) so the preview still demos the limits UI; (b) hide
-limits editing entirely when no catalog is available. Recommendation: (a).
-
-## Post-merge todo (do this before any implementation)
-
-1. `git log` / diff the merge; re-read every file in Blast radius.
-2. Re-validate decisions 1–7 + findings against merged code; ask the user where
-   they contradict.
-3. Re-open Q11–Q13 (reword if the merged code changed the premises).
+1. Re-read every file in Blast radius against the merged tree. ✔
+2. Re-validated decisions + findings; one contradiction (presets vs. decision 4) surfaced and resolved in round 3 Q1. ✔
+3. Re-opened Q11–Q13. ✔ (answered above)
 
 ## Resolved — whitelist indicator (branch whitelist-indicator-in-homescreen, 2026-11-29)
 

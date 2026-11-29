@@ -6,22 +6,42 @@ import { useSearchParams } from 'next/navigation'
 import { getItem } from '@/lib/storage'
 
 const DEFAULT_PAUSE_SECONDS = 2
+const MIN_PAUSE_SECONDS = 1
+const MAX_PAUSE_SECONDS = 300
 const STORAGE_KEY = 'glacier_pause_seconds'
+
+/** Validates the URL-fed pause length; null when absent or malformed. */
+function parsePauseSeconds(value: string | null): number | null {
+  if (value === null) return null
+  const parsed = Number.parseInt(value, 10)
+  if (!Number.isFinite(parsed) || parsed < MIN_PAUSE_SECONDS || parsed > MAX_PAUSE_SECONDS) {
+    return null
+  }
+  return parsed
+}
 
 function PausedScreenContent() {
   const searchParams = useSearchParams()
   const appName = searchParams.get('app')?.trim() || 'Instagram'
+  const urlPauseSeconds = parsePauseSeconds(searchParams.get('pause'))
+  const limitMinutes = searchParams.get('limit')
+  const usedMinutes = searchParams.get('used')
 
-  const [secondsLeft, setSecondsLeft] = useState<number>(DEFAULT_PAUSE_SECONDS)
-  const [totalSeconds, setTotalSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
+  const [secondsLeft, setSecondsLeft] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)
+  const [totalSeconds, setTotalSeconds] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)
 
   useEffect(() => {
+    // The overlay WebView has no Capacitor bridge and a separate, empty
+    // localStorage, so the countdown length must come from the URL when the
+    // native watcher raised this pause (limits-plan finding 2). The storage
+    // fallback only applies to dev/preview loads without URL params.
+    if (urlPauseSeconds !== null) return
     let cancelled = false
     void (async () => {
       const saved = await getItem(STORAGE_KEY)
       if (cancelled || !saved) return
       const parsed = Number.parseInt(saved, 10)
-      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
+      if (Number.isFinite(parsed) && parsed >= MIN_PAUSE_SECONDS && parsed <= MAX_PAUSE_SECONDS) {
         setSecondsLeft(parsed)
         setTotalSeconds(parsed)
       }
@@ -29,7 +49,7 @@ function PausedScreenContent() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [urlPauseSeconds])
 
   useEffect(() => {
     if (secondsLeft <= 0) return
@@ -40,6 +60,11 @@ function PausedScreenContent() {
   }, [secondsLeft])
 
   const progress = totalSeconds > 0 ? ((totalSeconds - secondsLeft) / totalSeconds) * 100 : 100
+
+  const limitContext =
+    limitMinutes !== null && usedMinutes !== null
+      ? `You've used ${usedMinutes}m of your ${limitMinutes}m ${appName} limit`
+      : null
 
   return (
     <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-gradient-to-b from-[#0b1f2a] via-[#102c3b] to-[#0a1a24] px-6 py-12 text-white">
@@ -53,6 +78,10 @@ function PausedScreenContent() {
         <h1 className="mt-5 font-[Manrope] text-3xl font-extrabold tracking-tight text-white">
           {appName} is paused
         </h1>
+
+        {limitContext && (
+          <p className="mt-3 text-xs font-semibold text-cyan-100/80">{limitContext}</p>
+        )}
 
         {secondsLeft > 0 ? (
           <div className="mt-8 flex flex-col items-center">

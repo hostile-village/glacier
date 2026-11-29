@@ -1,5 +1,6 @@
 export interface NativeUsageStat {
   appName: string
+  packageName: string
   minutes: number
 }
 
@@ -10,16 +11,17 @@ export interface UsageSummary {
   apps: NativeUsageStat[]
 }
 
-export interface RegistryApp {
-  name: string
-  category: string
-  color: string
-  mark: string
+/** One launcher-visible app as reported by the native Glacier plugin. */
+export interface CatalogApp {
+  packageName: string
+  label: string
+  whitelisted: boolean
+  todayMinutes: number
 }
 
 export interface UsageRow {
   name: string
-  category: string
+  packageName: string
   time: string
   minutes: number
   color: string
@@ -43,6 +45,19 @@ const PALETTE = [
   '#4b9be0',
 ]
 
+/**
+ * Deterministic palette color for an app, derived from its package name, so
+ * the same app keeps the same color across usage rows and the limit editor
+ * without a hardcoded registry.
+ */
+export function colorForPackage(packageName: string): string {
+  let hash = 0
+  for (let i = 0; i < packageName.length; i++) {
+    hash = (hash * 31 + packageName.charCodeAt(i)) >>> 0
+  }
+  return PALETTE[hash % PALETTE.length]
+}
+
 export function formatMinutes(minutes: number): string {
   const m = Math.max(0, Math.round(minutes))
   const hours = Math.floor(m / 60)
@@ -58,19 +73,30 @@ function firstTwoChars(name: string): string {
   return trimmed.length >= 2 ? trimmed.slice(0, 2) : trimmed
 }
 
-export function buildUsageList(stats: NativeUsageStat[], registry: RegistryApp[]): UsageRow[] {
+/** Two-character avatar mark for an app label (shared by rows and the editor). */
+export function markForLabel(name: string): string {
+  return firstTwoChars(name)
+}
+
+/**
+ * Joins native usage stats to the app catalog by package name (label fallback
+ * when the package is not in the catalog). Colors come from the package
+ * itself, so no registry is needed.
+ */
+export function buildUsageList(stats: NativeUsageStat[], catalog: CatalogApp[] = []): UsageRow[] {
+  const byPackage = new Map(catalog.map((app) => [app.packageName, app]))
   return stats
     .filter((s) => s.minutes > 0)
-    .map((s, i) => {
-      const known = registry.find((a) => a.name.toLowerCase() === s.appName.toLowerCase())
-      const color = known?.color ?? PALETTE[i % PALETTE.length]
+    .map((s) => {
+      const known = byPackage.get(s.packageName)
+      const name = known?.label ?? s.appName
       return {
-        name: known?.name ?? s.appName,
-        category: known?.category ?? 'Other',
+        name,
+        packageName: s.packageName,
         time: formatMinutes(s.minutes),
         minutes: s.minutes,
-        color,
-        mark: known?.mark ?? firstTwoChars(s.appName),
+        color: colorForPackage(s.packageName),
+        mark: firstTwoChars(name),
       }
     })
 }

@@ -5,10 +5,10 @@ import org.junit.Test
 
 class UsageSummarizerTest {
     private val stats = listOf(
-        AppStat("Instagram", 102 * 60_000L),
-        AppStat("YouTube", 58 * 60_000L),
-        AppStat("Spotify", 24 * 60_000L),
-        AppStat("Zero", 0L),
+        AppStat("com.instagram.android", "Instagram", 102 * 60_000L),
+        AppStat("com.google.android.youtube", "YouTube", 58 * 60_000L),
+        AppStat("com.spotify.music", "Spotify", 24 * 60_000L),
+        AppStat("com.example.zero", "Zero", 0L),
     )
 
     @Test
@@ -16,7 +16,7 @@ class UsageSummarizerTest {
         val s = UsageSummarizer.summarize(stats, 6)
         assertEquals(3, s.totalAppCount)
         assertEquals(102 + 58 + 24, s.totalMinutes)
-        assertEquals(0, s.topApps.count { it.second <= 0 })
+        assertEquals(0, s.topApps.count { it.minutes <= 0 })
     }
 
     @Test
@@ -27,11 +27,12 @@ class UsageSummarizerTest {
     }
 
     @Test
-    fun `sorts top apps by minutes descending`() {
+    fun `sorts top apps by minutes descending and keeps package identity`() {
         val s = UsageSummarizer.summarize(stats, 6)
-        assertEquals("Instagram", s.topApps[0].first)
-        assertEquals("YouTube", s.topApps[1].first)
-        assertEquals(102, s.topApps[0].second)
+        assertEquals("com.instagram.android", s.topApps[0].packageName)
+        assertEquals("Instagram", s.topApps[0].appName)
+        assertEquals(102, s.topApps[0].minutes)
+        assertEquals("com.google.android.youtube", s.topApps[1].packageName)
     }
 
     @Test

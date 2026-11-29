@@ -1,5 +1,6 @@
 package com.example.hcigroupproject.glacier
 
+import android.app.KeyguardManager
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
@@ -7,6 +8,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.Color
@@ -33,28 +35,40 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import java.io.IOException
+import org.json.JSONObject
 
 /**
  * Foreground service that watches for apps opening and interrupts the user
  * with Glacier's pause screen drawn OVER the offending app.
  *
- * Detection: polls [UsageStatsManager.queryEvents] every second and reacts
- * to ACTIVITY_RESUMED transitions (an app actually opening), not to the
- * steady state. Requires the "Usage access" special permission.
+ * Detection: polls [UsageStatsManager.queryEvents] every second and derives
+ * the foreground package from the activity transitions in the window.
+ *
+ * Enforcement (state-based, every tick): an app is only ever paused when
+ * the user has a daily limit on it (glacier_app_limits_v1 in
+ * @capacitor/preferences' SharedPreferences) AND today's usage has reached
+ * that limit — computed from the same midnight window as the visible usage
+ * report. Limits are read from SharedPreferences on every tick, so a limit
+ * crossed mid-session is caught on the next tick without a re-open.
  *
  * Overlay: a full-screen TYPE_APPLICATION_OVERLAY window whose WebView loads
- * the real exported pause screen (`paused.html?app=<name>`) from the app's
- * bundled web assets, served through [WebViewAssetLoader] — the static
+ * the real exported pause screen
+ * (`paused.html?app=<label>&limit=<min>&used=<min>&pause=<seconds>`) from the
+ * app's bundled web assets, served through [WebViewAssetLoader] — the static
  * export references absolute `/_next/...` chunk paths, so a plain file://
  * load would resolve nothing. Requires the "Display over other apps"
- * special permission (SYSTEM_ALERT_WINDOW).
+ * special permission (SYSTEM_ALERT_WINDOW). The limit, used-minutes and
+ * pause-seconds are fed through the URL because the overlay WebView has no
+ * Capacitor bridge and its own empty localStorage — it can't read the
+ * Preferences store itself.
  *
  * Dismissal: the overlay closes when the user finishes the flow (see
  * [OVERLAY_SCRIPT]) or leaves the paused app. The outcome decides the
  * credit: "continue" (penalty accepted) earns [PAUSE_INTERVAL_MS] of quiet
  * foreground time — the prompt reappears after that even with no re-open —
- * while "nevermind" earns nothing: reopening the refused app pauses it
- * again immediately.
+ * while "nevermind" earns only [DECLINED_RECHECK_MS] before the prompt
+ * returns. Whichever way, quiet time is anchored to the dismissal, so
+ * leaving and returning within the window doesn't re-pause.
  *
  * Safety net: the overlay always dismisses itself (no credit) when the
  * paused app stops being the foreground — user left via Home/recents, screen
@@ -108,11 +122,14 @@ class AppWatcherService : Service() {
     /**
      * Sets the initial foreground baseline and starts the per-second watch
      * loop. Runs once per process, [WATCH_START_DELAY_MS] after the service
-     * starts — see that constant for the crash-loop safety rationale.
+     * starts — see that constant for the crash-loop safety rationale. The
+     * baseline only seeds the carry-forward state used to read the current
+     * foreground; enforcement itself is state-based (limit + usage) on every
+     * tick.
      */
     private val startWatchRunnable = Runnable {
-        // Baseline: never pause the app that is ALREADY open when the
-        // watcher starts. Only react to app-open transitions from here on.
+        // Baseline: remember whatever is foreground when the loop starts so
+        // the event replay has something to carry forward from.
         lastForeground = foregroundPackageNow()
         mainHandler.post(watchRunnable)
     }
@@ -163,41 +180,36 @@ class AppWatcherService : Service() {
             lastForeground = pkg
             return
         }
-        val changed = pkg != lastForeground
         lastForeground = pkg
 
+        // Limit gate (state-based, every tick): an app is paused only when
+        // the user has a daily limit on it AND today's usage has reached it.
+        // No limit entry / "No limit" (null) → never paused. Crossing the
+        // limit mid-session is caught on the next tick, no re-open needed.
+        // While the device is locked, usage stats are unreliable (Android
+        // R+) — skip the check rather than treat it as zero usage.
+        if (keyguardLocked()) return
+        val limit = readLimitMinutes(pkg) ?: return
+        val used = todayUsedMinutes(pkg) ?: return
+        if (used < limit) return
+
+        // Limit exceeded — respect the quiet windows anchored to the last
+        // dismissal: "continue" earns PAUSE_INTERVAL_MS of quiet foreground
+        // time (even with no re-open), "nevermind" only DECLINED_RECHECK_MS.
+        // No dismissal record yet: pause now.
         val dismissed = dismissedAt[pkg]
         if (dismissed == null) {
-            // No dismissal record: either the first open of an app since the
-            // watcher started, or a REOPEN after the user said "nevermind"
-            // (which grants no credit). Either way, pause the opening. An
-            // app already open when the watcher started stays untouched (no
-            // transition, no record).
-            if (changed) {
-                Log.i(TAG, "App opened: $pkg — showing pause overlay")
-                showOverlay(pkg)
-            }
+            Log.i(TAG, "Limit exceeded: $pkg ($used m of $limit m) — showing pause overlay")
+            showOverlay(pkg, limit, used)
             return
         }
 
         val elapsed = System.currentTimeMillis() - dismissed
         val declinedThisRound = declined[pkg] == true
-
-        // Returned to an app the user just refused: "nevermind" grants no
-        // free pass — pause again immediately, no waiting.
-        if (changed && declinedThisRound) {
-            Log.i(TAG, "Reopen after decline: $pkg — showing pause overlay")
-            showOverlay(pkg)
-            return
-        }
-
-        // Cadence: with "continue" the app gets PAUSE_INTERVAL_MS of quiet
-        // foreground time (even with no re-open); with "nevermind" it gets
-        // only a short window to actually leave before the prompt returns.
         val quiet = if (declinedThisRound) DECLINED_RECHECK_MS else PAUSE_INTERVAL_MS
         if (elapsed >= quiet) {
-            Log.i(TAG, "Pause cadence: $pkg — showing pause overlay")
-            showOverlay(pkg)
+            Log.i(TAG, "Pause cadence: $pkg still over its $limit m limit — showing pause overlay")
+            showOverlay(pkg, limit, used)
         }
     }
 
@@ -231,7 +243,7 @@ class AppWatcherService : Service() {
     // Overlay
     // ------------------------------------------------------------------
 
-    private fun showOverlay(pkg: String) {
+    private fun showOverlay(pkg: String, limitMinutes: Int, usedMinutes: Int) {
         if (overlayVisible) return
         // Whitelist gate: never draw over settings, the home screen, the
         // phone, or this app — checked at the single choke point where the
@@ -246,8 +258,16 @@ class AppWatcherService : Service() {
         }
 
         val label = appLabel(pkg)
-        val url = OVERLAY_BASE_URL + "assets/paused.html?app=" + Uri.encode(label)
-        Log.i(TAG, "Loading pause overlay for $pkg ($label) at $url")
+        val pauseSeconds = readPauseSeconds()
+        // The overlay WebView has no Capacitor bridge and a separate, empty
+        // localStorage (finding 2 of the limits plan): everything the pause
+        // screen needs — the app name, the limit context and the countdown
+        // length — travels in the URL. The countdown was previously always
+        // the 2 s default on-device because storage.ts fell back to that
+        // empty web store.
+        val url = OVERLAY_BASE_URL + "assets/paused.html?app=" + Uri.encode(label) +
+            "&limit=$limitMinutes&used=$usedMinutes&pause=$pauseSeconds"
+        Log.i(TAG, "Loading pause overlay for $pkg ($label, ${usedMinutes}m of ${limitMinutes}m limit) at $url")
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain(OVERLAY_DOMAIN)
@@ -387,6 +407,48 @@ class AppWatcherService : Service() {
         }
     }
 
+    /** True while the device is locked — usage stats are unreliable there (Android R+). */
+    private fun keyguardLocked(): Boolean {
+        val km = getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager ?: return false
+        return km.isKeyguardLocked
+    }
+
+    /**
+     * The web app's @capacitor/preferences store: SharedPreferences group
+     * "CapacitorStorage", unprefixed keys. The limits map and pause seconds
+     * are written here by the web UI and read directly on every tick — no
+     * push/sync layer between the two sides.
+     */
+    private fun limitsPreferences(): SharedPreferences =
+        getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
+
+    /** The app's configured daily limit in minutes, or null when none is set ("No limit"). */
+    private fun readLimitMinutes(pkg: String): Int? {
+        val raw = limitsPreferences().getString(LIMITS_STORAGE_KEY, null) ?: return null
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        if (!json.has(pkg) || json.isNull(pkg)) return null
+        val value = json.optInt(pkg)
+        return if (value >= 1) value else null
+    }
+
+    /** The pause countdown seconds chosen in Settings, clamped to the editor's range. */
+    private fun readPauseSeconds(): Int {
+        val raw = limitsPreferences().getString(PAUSE_SECONDS_STORAGE_KEY, null)
+            ?: return DEFAULT_PAUSE_SECONDS
+        val parsed = raw.toIntOrNull()
+        return if (parsed != null && parsed in MIN_PAUSE_SECONDS..MAX_PAUSE_SECONDS) {
+            parsed
+        } else {
+            DEFAULT_PAUSE_SECONDS
+        }
+    }
+
+    /** Foreground minutes since midnight for one package; null when the query is unavailable. */
+    private fun todayUsedMinutes(pkg: String): Int? {
+        if (!WatcherPermissions.usageAccessGranted(this)) return null
+        return DailyUsage.todayMinutes(this)[pkg]
+    }
+
     private inner class OverlayBridge(private val pkg: String) {
         @JavascriptInterface
         fun dismiss(outcome: String) {
@@ -443,6 +505,20 @@ class AppWatcherService : Service() {
 
         private const val WATCH_INTERVAL_MS = 1_000L
         private const val LOOKBACK_MS = 2_000L
+
+        /**
+         * Keys the web app writes through @capacitor/preferences (localStorage
+         * on web, SharedPreferences group "CapacitorStorage" on device). The
+         * watcher reads both directly on every tick — see [readLimitMinutes]
+         * and [readPauseSeconds].
+         */
+        private const val LIMITS_STORAGE_KEY = "glacier_app_limits_v1"
+        private const val PAUSE_SECONDS_STORAGE_KEY = "glacier_pause_seconds"
+
+        /** Fallback when Settings has never set pause seconds (matches the UI default). */
+        private const val DEFAULT_PAUSE_SECONDS = 2
+        private const val MIN_PAUSE_SECONDS = 1
+        private const val MAX_PAUSE_SECONDS = 300
 
         /**
          * Grace period after the service (re)starts before the watch loop

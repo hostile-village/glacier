@@ -12,7 +12,6 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
-import java.util.Calendar
 
 @CapacitorPlugin(name = "Glacier")
 class GlacierPlugin : Plugin() {
@@ -63,15 +62,13 @@ class GlacierPlugin : Plugin() {
             return
         }
 
-        val cal = Calendar.getInstance()
-        cal.set(Calendar.HOUR_OF_DAY, 0)
-        cal.set(Calendar.MINUTE, 0)
-        cal.set(Calendar.SECOND, 0)
-        cal.set(Calendar.MILLISECOND, 0)
-
-        val stats = usageStatsManager.queryUsageStats(
-            UsageStatsManager.INTERVAL_DAILY, cal.timeInMillis, System.currentTimeMillis()
-        )
+        val stats = runCatching {
+            usageStatsManager.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                DailyUsage.startOfTodayMillis(),
+                System.currentTimeMillis(),
+            )
+        }.getOrNull() ?: emptyList()
         val pm = ctx.packageManager
         val appStats = stats
             .filter { it.packageName != ctx.packageName }
@@ -82,7 +79,7 @@ class GlacierPlugin : Plugin() {
                 } catch (e: Exception) {
                     usage.packageName
                 }
-                AppStat(label, time)
+                AppStat(usage.packageName, label, time)
             }
 
         val summary = UsageSummarizer.summarize(appStats, topN = 6)
@@ -90,14 +87,69 @@ class GlacierPlugin : Plugin() {
         result.put("totalMinutes", summary.totalMinutes)
         result.put("totalAppCount", summary.totalAppCount)
         val arr = JSArray()
-        for ((label, minutes) in summary.topApps) {
+        for (app in summary.topApps) {
             val entry = JSObject()
-            entry.put("appName", label)
-            entry.put("minutes", minutes)
+            entry.put("packageName", app.packageName)
+            entry.put("appName", app.appName)
+            entry.put("minutes", app.minutes)
             arr.put(entry)
         }
         result.put("apps", arr)
         call.resolve(result)
+    }
+
+    /**
+     * The launcher-visible app catalog (MAIN + LAUNCHER activities, deduped
+     * by package): per-app packageName / label / whitelisted / todayMinutes.
+     * This is the single source the limit editor renders on-device — no
+     * hardcoded app list. Whitelisted mirrors the exact showOverlay gate
+     * (UNBLOCKABLE_PACKAGES ∪ resolved launcher ∪ Glacier itself).
+     */
+    @PluginMethod
+    fun getAppCatalog(call: PluginCall) {
+        val ctx = context
+        val pm = ctx.packageManager
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        val resolveInfos = runCatching { pm.queryIntentActivities(launcherIntent, 0) }
+            .getOrDefault(emptyList())
+        val byPackage = LinkedHashMap<String, android.content.pm.ResolveInfo>()
+        for (info in resolveInfos) {
+            val pkg = info.activityInfo?.packageName ?: continue
+            if (!byPackage.containsKey(pkg)) byPackage[pkg] = info
+        }
+
+        val whitelist = LinkedHashSet(AppWatcherService.UNBLOCKABLE_PACKAGES).apply {
+            resolveLauncherPackage()?.let { add(it) }
+            add(ctx.packageName)
+        }
+
+        val todayMinutes = DailyUsage.todayMinutes(ctx)
+
+        val entries = byPackage.map { (pkg, info) ->
+            val label = info.loadLabel(pm)?.toString()?.takeIf { it.isNotBlank() } ?: pkg
+            Triple(pkg, label, info)
+        }.sortedBy { it.second.lowercase() }
+
+        val arr = JSArray()
+        for ((pkg, label, _) in entries) {
+            val entry = JSObject()
+            entry.put("packageName", pkg)
+            entry.put("label", label)
+            entry.put("whitelisted", pkg in whitelist)
+            entry.put("todayMinutes", todayMinutes[pkg] ?: 0)
+            arr.put(entry)
+        }
+        val result = JSObject()
+        result.put("apps", arr)
+        call.resolve(result)
+    }
+
+    private fun resolveLauncherPackage(): String? {
+        return Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .resolveActivity(context.packageManager)
+            ?.packageName
     }
 
     /**
@@ -109,11 +161,7 @@ class GlacierPlugin : Plugin() {
     @PluginMethod
     fun getWhitelist(call: PluginCall) {
         val packages = LinkedHashSet(AppWatcherService.UNBLOCKABLE_PACKAGES)
-        val launcher = Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_HOME)
-            .resolveActivity(context.packageManager)
-            ?.packageName
-        if (launcher != null) packages.add(launcher)
+        resolveLauncherPackage()?.let { packages.add(it) }
         val arr = JSArray()
         packages.forEach { arr.put(it) }
         val result = JSObject()

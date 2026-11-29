@@ -298,8 +298,8 @@ Edit `android/app/src/main/java/com/example/hcigroupproject/glacier/AppWatcherSe
         }
 ```
 
-   (This preserves the exact logcat strings: "App opened:", "Reopen after
-   decline:", "Pause cadence:" — the `—` em-dash and `$pkg — showing pause
+(This preserves the exact logcat strings: "App opened:", "Reopen after
+decline:", "Pause cadence:" — the `—` em-dash and `$pkg — showing pause
    overlay` tail stay the same.)
 
 2. Delete the now-unused companion constants and their KDoc block:

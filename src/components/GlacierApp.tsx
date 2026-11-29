@@ -2,6 +2,7 @@
 
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type Dispatch,
@@ -24,11 +25,21 @@ import {
 } from '@/lib/local-profile'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
-import { getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
+import {
+  MAX_APP_LIMIT_MINUTES,
+  MIN_APP_LIMIT_MINUTES,
+  clampLimitMinutes,
+  loadAppLimits,
+  saveAppLimits,
+} from '@/lib/storage'
+import { getAppCatalog, getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
 import { EMPTY_WHITELIST, isWhitelisted, toWhitelist, type Whitelist } from '@/lib/whitelist'
 import {
   buildUsageList,
+  colorForPackage,
   formatMinutes,
+  markForLabel,
+  type CatalogApp,
   type UsageRow,
   type UsageSummary,
   TOP_ROWS,
@@ -936,212 +947,13 @@ function FocusPage({
   )
 }
 
-type InstalledApp = {
-  name: string
-  packageName: string
-  category: string
-  color: string
-  mark: string
-  defaultLimit: number
-}
+// The catalog the limit editor renders comes from native queryIntentActivities
+// (getAppCatalog), with an obviously-fake preview fallback off-device — no
+// hardcoded app list. Limits start empty ("No limit" for every app); the map
+// fills only from explicit edits (decisions 4/8 of the limits plan).
 
-const INSTALLED_APPS: InstalledApp[] = [
-  {
-    name: 'Instagram',
-    packageName: 'com.instagram.android',
-    category: 'Social',
-    color: '#ef799b',
-    mark: 'Ig',
-    defaultLimit: 90,
-  },
-  {
-    name: 'YouTube',
-    packageName: 'com.google.android.youtube',
-    category: 'Entertainment',
-    color: '#f26464',
-    mark: 'Yt',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Messages',
-    packageName: 'com.google.android.apps.messaging',
-    category: 'Communication',
-    color: '#53bd8c',
-    mark: 'Ms',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Safari',
-    packageName: 'com.android.browser',
-    category: 'Productivity',
-    color: '#58a7dc',
-    mark: 'Sf',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Spotify',
-    packageName: 'com.spotify.music',
-    category: 'Music',
-    color: '#47b87d',
-    mark: 'Sp',
-    defaultLimit: 45,
-  },
-  {
-    name: 'Maps',
-    packageName: 'com.google.android.apps.maps',
-    category: 'Navigation',
-    color: '#e9a458',
-    mark: 'Mp',
-    defaultLimit: 30,
-  },
-  {
-    name: 'TikTok',
-    packageName: 'com.zhiliaoapp.musically',
-    category: 'Social',
-    color: '#2b3240',
-    mark: 'Tt',
-    defaultLimit: 45,
-  },
-  {
-    name: 'X',
-    packageName: 'com.twitter.android',
-    category: 'Social',
-    color: '#394652',
-    mark: 'X',
-    defaultLimit: 30,
-  },
-  {
-    name: 'Reddit',
-    packageName: 'com.reddit.frontpage',
-    category: 'Social',
-    color: '#f07144',
-    mark: 'Rd',
-    defaultLimit: 45,
-  },
-  {
-    name: 'Discord',
-    packageName: 'com.discord',
-    category: 'Communication',
-    color: '#6b79f5',
-    mark: 'Dc',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Slack',
-    packageName: 'com.slack',
-    category: 'Work',
-    color: '#845ec2',
-    mark: 'Sl',
-    defaultLimit: 90,
-  },
-  {
-    name: 'Gmail',
-    packageName: 'com.google.android.gm',
-    category: 'Productivity',
-    color: '#e6635a',
-    mark: 'Gm',
-    defaultLimit: 45,
-  },
-  {
-    name: 'Netflix',
-    packageName: 'com.netflix.mediaclient',
-    category: 'Entertainment',
-    color: '#d94848',
-    mark: 'Nf',
-    defaultLimit: 90,
-  },
-  {
-    name: 'Twitch',
-    packageName: 'tv.twitch.android.app',
-    category: 'Entertainment',
-    color: '#915ce6',
-    mark: 'Tw',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Notion',
-    packageName: 'notion.id',
-    category: 'Productivity',
-    color: '#4a5568',
-    mark: 'Nt',
-    defaultLimit: 120,
-  },
-  {
-    name: 'Chrome',
-    packageName: 'com.android.chrome',
-    category: 'Productivity',
-    color: '#4b9be0',
-    mark: 'Ch',
-    defaultLimit: 90,
-  },
-  {
-    name: 'Snapchat',
-    packageName: 'com.snapchat.android',
-    category: 'Social',
-    color: '#e4be38',
-    mark: 'Sc',
-    defaultLimit: 30,
-  },
-  {
-    name: 'Uber',
-    packageName: 'com.ubercab',
-    category: 'Navigation',
-    color: '#2e3842',
-    mark: 'Ub',
-    defaultLimit: 30,
-  },
-  {
-    name: 'Duolingo',
-    packageName: 'com.duolingo',
-    category: 'Education',
-    color: '#58cc52',
-    mark: 'Dl',
-    defaultLimit: 45,
-  },
-  {
-    name: 'Kindle',
-    packageName: 'com.amazon.kindle',
-    category: 'Reading',
-    color: '#3b82c4',
-    mark: 'Kd',
-    defaultLimit: 60,
-  },
-  // Whitelisted system apps: the watcher never pauses these (they are in
-  // UNBLOCKABLE_PACKAGES), so the editor marks them protected and offers no
-  // limit controls. The badge itself comes from the native whitelist at
-  // launch — these entries just give the apps a face in the catalog.
-  {
-    name: 'Settings',
-    packageName: 'com.android.settings',
-    category: 'System',
-    color: '#6b7a8d',
-    mark: 'St',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Phone',
-    packageName: 'com.android.dialer',
-    category: 'System',
-    color: '#2f9e6e',
-    mark: 'Ph',
-    defaultLimit: 60,
-  },
-  {
-    name: 'Clock',
-    packageName: 'com.sec.android.app.clockpackage',
-    category: 'System',
-    color: '#3d7bd9',
-    mark: 'Cl',
-    defaultLimit: 60,
-  },
-]
-
-const DEFAULT_APP_LIMITS: Record<string, number | null> = Object.fromEntries(
-  INSTALLED_APPS.map((app) => [app.name, app.defaultLimit]),
-)
-
-const MIN_APP_LIMIT_MINUTES = 5
-const MAX_APP_LIMIT_MINUTES = 240
+/** Starting point when the user first enables a daily limit for an app. */
+const ENABLE_LIMIT_START_MINUTES = 30
 
 function formatLimitDuration(minutes: number | null) {
   if (minutes === null) return 'No limit'
@@ -1156,15 +968,31 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
   const [isUsageExpanded, setIsUsageExpanded] = useState(false)
   const [limitsModalOpen, setLimitsModalOpen] = useState(false)
   const [limitSearchQuery, setLimitSearchQuery] = useState('')
-  const [selectedLimitAppName, setSelectedLimitAppName] = useState<string | null>(null)
-  const [appLimits, setAppLimits] = useState<Record<string, number | null>>(() => ({
-    ...DEFAULT_APP_LIMITS,
-  }))
+  const [selectedLimitPackage, setSelectedLimitPackage] = useState<string | null>(null)
+  const [catalog, setCatalog] = useState<CatalogApp[]>([])
+  const [appLimits, setAppLimits] = useState<Record<string, number | null>>({})
   const [capNative, setCapNative] = useState(false)
   const [summary, setSummary] = useState<UsageSummary | null>(null)
 
   useEffect(() => {
     setCapNative(Capacitor.isNativePlatform())
+  }, [])
+
+  // Hydrate the persisted limits and the native app catalog once on mount.
+  // Limits auto-save on every edit (decision 10) and are re-read here so the
+  // editor always starts from what's actually stored; the catalog is the
+  // device's launcher list (decision 13).
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      const [limits, apps] = await Promise.all([loadAppLimits(), getAppCatalog()])
+      if (cancelled) return
+      setAppLimits(limits)
+      setCatalog(apps)
+    })()
+    return () => {
+      cancelled = true
+    }
   }, [])
 
   useEffect(() => {
@@ -1191,27 +1019,25 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
 
   const granted = summary?.granted ?? false
   const hasApps = (summary?.apps.length ?? 0) > 0
-  const liveRows: UsageRow[] = summary ? buildUsageList(summary.apps, INSTALLED_APPS) : []
+  const liveRows: UsageRow[] = summary ? buildUsageList(summary.apps, catalog) : []
   const totalAppCount = summary?.totalAppCount ?? 0
   const displayTotalMinutes = summary?.totalMinutes ?? 0
   const moreCount = Math.max(0, totalAppCount - TOP_ROWS)
 
-  const updateAppLimit = (appName: string, nextMinutes: number | null) => {
-    if (nextMinutes === null) {
-      setAppLimits((current) => ({ ...current, [appName]: null }))
-      return
+  const updateAppLimit = (packageName: string, nextMinutes: number | null) => {
+    const next = {
+      ...appLimits,
+      [packageName]: nextMinutes === null ? null : clampLimitMinutes(nextMinutes),
     }
-    const clamped = Math.min(MAX_APP_LIMIT_MINUTES, Math.max(MIN_APP_LIMIT_MINUTES, nextMinutes))
-    setAppLimits((current) => ({ ...current, [appName]: clamped }))
-  }
-
-  const resetAppLimits = () => {
-    setAppLimits({ ...DEFAULT_APP_LIMITS })
+    setAppLimits(next)
+    // Auto-save the whole map on every editor change (decision 10) — there
+    // is no Save button and no "preview-only" copy anymore.
+    void saveAppLimits(next)
   }
 
   const closeLimitsModal = () => {
     setLimitsModalOpen(false)
-    setSelectedLimitAppName(null)
+    setSelectedLimitPackage(null)
   }
 
   const expandUsage = () => {
@@ -1242,15 +1068,15 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
   }, [limitsModalOpen])
 
   const normalizedSearch = limitSearchQuery.trim().toLowerCase()
+  const sortedCatalog = useMemo(
+    () => [...catalog].sort((a, b) => a.label.localeCompare(b.label)),
+    [catalog],
+  )
   const filteredApps = normalizedSearch
-    ? INSTALLED_APPS.filter(
-        (app) =>
-          app.name.toLowerCase().includes(normalizedSearch) ||
-          app.category.toLowerCase().includes(normalizedSearch),
-      )
-    : INSTALLED_APPS
-  const selectedLimitApp = selectedLimitAppName
-    ? (INSTALLED_APPS.find((app) => app.name === selectedLimitAppName) ?? null)
+    ? sortedCatalog.filter((app) => app.label.toLowerCase().includes(normalizedSearch))
+    : sortedCatalog
+  const selectedLimitApp = selectedLimitPackage
+    ? (sortedCatalog.find((app) => app.packageName === selectedLimitPackage) ?? null)
     : null
 
   return (
@@ -1405,13 +1231,8 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
             <>
               <div className="usage-list">
                 {liveRows.map((app, index) => {
-                  const catalogApp = INSTALLED_APPS.find((a) => a.name === app.name)
-                  const protectedApp =
-                    catalogApp !== undefined && isWhitelisted(catalogApp.packageName, whitelist)
-                  const limit =
-                    appLimits[app.name] === undefined
-                      ? (DEFAULT_APP_LIMITS[app.name] ?? 60)
-                      : appLimits[app.name]
+                  const protectedApp = isWhitelisted(app.packageName, whitelist)
+                  const limit = appLimits[app.packageName] ?? null
                   const percentage = limit === null ? 0 : Math.round((app.minutes / limit) * 100)
                   const exceeded = limit !== null && percentage > 100
                   const chartTodayValue =
@@ -1420,7 +1241,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                       : percentage
 
                   return (
-                    <div className="usage-entry" key={app.name}>
+                    <div className="usage-entry" key={app.packageName}>
                       <button
                         className={`usage-row ${exceeded ? 'limit-exceeded' : ''}`}
                         type="button"
@@ -1504,12 +1325,12 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                     className="mt-1 font-[Manrope] text-2xl font-extrabold tracking-[-.03em]"
                     id="edit-limits-title"
                   >
-                    {selectedLimitApp ? selectedLimitApp.name : 'Edit app limits'}
+                    {selectedLimitApp ? selectedLimitApp.label : 'Edit app limits'}
                   </h2>
                   <p className="mt-1 text-xs text-[var(--muted)]">
                     {selectedLimitApp
-                      ? 'Adjust this app’s daily limit. Changes are preview-only and not saved yet.'
-                      : 'Search and pick an app to edit its daily limit. Changes are preview-only and not saved yet.'}
+                      ? 'Adjust this app’s daily limit. Changes save automatically.'
+                      : 'Search and pick an app to edit its daily limit. Changes save automatically.'}
                   </p>
                 </div>
                 <button
@@ -1524,16 +1345,13 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
 
               {selectedLimitApp ? (
                 (() => {
-                  const limit =
-                    appLimits[selectedLimitApp.name] === undefined
-                      ? selectedLimitApp.defaultLimit
-                      : appLimits[selectedLimitApp.name]
+                  const limit = appLimits[selectedLimitApp.packageName] ?? null
                   const isLimited = limit !== null
                   return (
                     <div className="grid gap-5 px-6 py-5">
                       <button
                         className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[11px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
-                        onClick={() => setSelectedLimitAppName(null)}
+                        onClick={() => setSelectedLimitPackage(null)}
                         type="button"
                       >
                         ← All apps
@@ -1542,16 +1360,16 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                       <div className="flex items-center gap-3.5 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-4">
                         <span
                           className="grid size-12 shrink-0 place-items-center rounded-2xl font-[Manrope] text-sm font-extrabold text-white"
-                          style={{ background: selectedLimitApp.color }}
+                          style={{ background: colorForPackage(selectedLimitApp.packageName) }}
                         >
-                          {selectedLimitApp.mark}
+                          {markForLabel(selectedLimitApp.label)}
                         </span>
                         <div className="min-w-0 flex-1">
                           <strong className="block truncate font-[Manrope] text-base font-extrabold">
-                            {selectedLimitApp.name}
+                            {selectedLimitApp.label}
                           </strong>
                           <span className="text-xs text-[var(--muted)]">
-                            {selectedLimitApp.category}
+                            <code>{selectedLimitApp.packageName}</code>
                           </span>
                         </div>
                         {isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
@@ -1584,8 +1402,8 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                             Protected by Glacier
                           </p>
                           <p className="mx-auto max-w-sm text-xs font-medium leading-5 text-[var(--muted)]">
-                            {selectedLimitApp.name} (<code>{selectedLimitApp.packageName}</code>) is
-                            on Glacier’s never-pause whitelist, so the watcher skips it. No daily
+                            {selectedLimitApp.label} (<code>{selectedLimitApp.packageName}</code>)
+                            is on Glacier’s never-pause whitelist, so the watcher skips it. No daily
                             limit or pause can apply to it.
                           </p>
                         </div>
@@ -1602,8 +1420,8 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                               onClick={() => {
                                 if (!isLimited) {
                                   updateAppLimit(
-                                    selectedLimitApp.name,
-                                    selectedLimitApp.defaultLimit ?? 60,
+                                    selectedLimitApp.packageName,
+                                    ENABLE_LIMIT_START_MINUTES,
                                   )
                                 }
                               }}
@@ -1618,7 +1436,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                                   ? 'bg-[var(--card)] text-[var(--ink)] shadow-sm'
                                   : 'text-[var(--muted)] hover:text-[var(--ink)]'
                               }`}
-                              onClick={() => updateAppLimit(selectedLimitApp.name, null)}
+                              onClick={() => updateAppLimit(selectedLimitApp.packageName, null)}
                               type="button"
                             >
                               No limit
@@ -1629,22 +1447,24 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                             <div className="grid gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-4">
                               <div className="flex items-center gap-2.5">
                                 <button
-                                  aria-label={`Decrease ${selectedLimitApp.name} daily limit by 15 minutes`}
+                                  aria-label={`Decrease ${selectedLimitApp.label} daily limit by 15 minutes`}
                                   className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-[var(--card)] font-[Manrope] text-sm font-extrabold text-[var(--ink)] transition hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
                                   disabled={limit <= MIN_APP_LIMIT_MINUTES}
-                                  onClick={() => updateAppLimit(selectedLimitApp.name, limit - 15)}
+                                  onClick={() =>
+                                    updateAppLimit(selectedLimitApp.packageName, limit - 15)
+                                  }
                                   type="button"
                                 >
                                   −
                                 </button>
                                 <input
-                                  aria-label={`${selectedLimitApp.name} daily limit slider`}
+                                  aria-label={`${selectedLimitApp.label} daily limit slider`}
                                   className="h-2 min-w-0 flex-1 cursor-pointer accent-cyan-600"
                                   max={MAX_APP_LIMIT_MINUTES}
                                   min={MIN_APP_LIMIT_MINUTES}
                                   onChange={(event) =>
                                     updateAppLimit(
-                                      selectedLimitApp.name,
+                                      selectedLimitApp.packageName,
                                       Number(event.target.value),
                                     )
                                   }
@@ -1653,10 +1473,12 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                                   value={limit}
                                 />
                                 <button
-                                  aria-label={`Increase ${selectedLimitApp.name} daily limit by 15 minutes`}
+                                  aria-label={`Increase ${selectedLimitApp.label} daily limit by 15 minutes`}
                                   className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-[var(--card)] font-[Manrope] text-sm font-extrabold text-[var(--ink)] transition hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
                                   disabled={limit >= MAX_APP_LIMIT_MINUTES}
-                                  onClick={() => updateAppLimit(selectedLimitApp.name, limit + 15)}
+                                  onClick={() =>
+                                    updateAppLimit(selectedLimitApp.packageName, limit + 15)
+                                  }
                                   type="button"
                                 >
                                   +
@@ -1670,7 +1492,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                                 </span>
                                 <label className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-1.5 text-xs font-bold text-[var(--ink)]">
                                   <input
-                                    aria-label={`${selectedLimitApp.name} daily limit in minutes`}
+                                    aria-label={`${selectedLimitApp.label} daily limit in minutes`}
                                     className="w-12 bg-transparent text-right font-[Manrope] text-sm font-extrabold outline-none"
                                     inputMode="numeric"
                                     max={MAX_APP_LIMIT_MINUTES}
@@ -1678,7 +1500,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                                     onChange={(event) => {
                                       const parsed = Number.parseInt(event.target.value, 10)
                                       if (!Number.isNaN(parsed)) {
-                                        updateAppLimit(selectedLimitApp.name, parsed)
+                                        updateAppLimit(selectedLimitApp.packageName, parsed)
                                       }
                                     }}
                                     type="number"
@@ -1693,7 +1515,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                           ) : (
                             <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--ice)] px-4 py-5 text-center">
                               <p className="text-xs font-semibold text-[var(--muted)]">
-                                {selectedLimitApp.name} has no daily limit right now.
+                                {selectedLimitApp.label} has no daily limit right now.
                               </p>
                             </div>
                           )}
@@ -1711,7 +1533,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                         autoFocus
                         className="min-w-0 flex-1 bg-transparent text-xs font-medium text-[var(--ink)] placeholder:text-[var(--muted)] outline-none"
                         onChange={(event) => setLimitSearchQuery(event.target.value)}
-                        placeholder="Search installed apps or categories..."
+                        placeholder="Search apps..."
                         type="search"
                         value={limitSearchQuery}
                       />
@@ -1727,8 +1549,8 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                       )}
                     </div>
                     <p className="mt-2 text-[10px] font-semibold text-[var(--muted)]">
-                      Showing {filteredApps.length} of {INSTALLED_APPS.length} apps · Tap an app to
-                      edit or view
+                      Showing {filteredApps.length} of {catalog.length} apps · Tap an app to edit or
+                      view
                     </p>
                   </div>
 
@@ -1743,32 +1565,31 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                           onClick={() => setLimitSearchQuery('')}
                           type="button"
                         >
-                          Show all {INSTALLED_APPS.length} apps
+                          Show all {catalog.length} apps
                         </button>
                       </div>
                     ) : (
                       filteredApps.map((app) => {
-                        const limit =
-                          appLimits[app.name] === undefined ? app.defaultLimit : appLimits[app.name]
+                        const limit = appLimits[app.packageName] ?? null
                         return (
                           <button
                             className="flex w-full items-center gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-cyan-400"
-                            key={app.name}
-                            onClick={() => setSelectedLimitAppName(app.name)}
+                            key={app.packageName}
+                            onClick={() => setSelectedLimitPackage(app.packageName)}
                             type="button"
                           >
                             <span
                               className="grid size-9 shrink-0 place-items-center rounded-xl font-[Manrope] text-xs font-extrabold text-white"
-                              style={{ background: app.color }}
+                              style={{ background: colorForPackage(app.packageName) }}
                             >
-                              {app.mark}
+                              {markForLabel(app.label)}
                             </span>
                             <div className="min-w-0 flex-1">
                               <strong className="block truncate text-xs font-bold">
-                                {app.name}
+                                {app.label}
                               </strong>
                               <span className="text-[10px] text-[var(--muted)]">
-                                {app.category}
+                                {formatMinutes(app.todayMinutes)} today
                               </span>
                             </div>
                             {isWhitelisted(app.packageName, whitelist) ? (
@@ -1797,33 +1618,13 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
               )}
 
               <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] px-6 py-4">
-                {selectedLimitApp ? (
-                  isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
-                    <span />
-                  ) : (
-                    <button
-                      className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2 font-[Manrope] text-xs font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
-                      onClick={() =>
-                        updateAppLimit(selectedLimitApp.name, selectedLimitApp.defaultLimit)
-                      }
-                      type="button"
-                    >
-                      Reset to {formatLimitDuration(selectedLimitApp.defaultLimit)}
-                    </button>
-                  )
-                ) : (
-                  <button
-                    className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2 font-[Manrope] text-xs font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
-                    onClick={resetAppLimits}
-                    type="button"
-                  >
-                    Reset defaults
-                  </button>
+                {selectedLimitApp && isWhitelisted(selectedLimitApp.packageName, whitelist) && (
+                  <span />
                 )}
                 <button
-                  className="rounded-xl bg-[#113f51] px-4 py-2 font-[Manrope] text-xs font-bold text-white transition hover:opacity-90"
+                  className="rounded-xl bg-[#113f51] px-4 py-2 font-[Manrope] text-xs font-bold text-white transition hover:opacity-90 ml-auto"
                   onClick={
-                    selectedLimitApp ? () => setSelectedLimitAppName(null) : closeLimitsModal
+                    selectedLimitApp ? () => setSelectedLimitPackage(null) : closeLimitsModal
                   }
                   type="button"
                 >

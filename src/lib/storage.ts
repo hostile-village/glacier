@@ -30,3 +30,57 @@ export async function setItem(key: string, value: string): Promise<void> {
     // Ignore storage access errors
   }
 }
+
+// ---------------------------------------------------------------------
+// Per-app daily limits (limits-enforcement plan, decision 2/8/9/10).
+// One JSON map under a versioned key, written by the web app and read
+// directly from SharedPreferences by the native watcher on every check.
+// ---------------------------------------------------------------------
+
+export const APP_LIMITS_STORAGE_KEY = 'glacier_app_limits_v1'
+
+/** Per-app daily limit in minutes, keyed by Android package name. */
+export type AppLimits = Record<string, number | null>
+
+export const MIN_APP_LIMIT_MINUTES = 5
+export const MAX_APP_LIMIT_MINUTES = 240
+
+/**
+ * Validates stored JSON into a clean {@link AppLimits} map. Explicit JSON
+ * null means "no limit"; anything the editor never writes (zero, negative,
+ * fractional minutes, strings, booleans, arrays) is dropped.
+ */
+export function parseAppLimits(raw: string | null | undefined): AppLimits {
+  if (!raw) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return {}
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+  const limits: AppLimits = {}
+  for (const [key, value] of Object.entries(parsed)) {
+    if (value === null) {
+      limits[key] = null
+    } else if (typeof value === 'number' && Number.isInteger(value) && value >= 1) {
+      limits[key] = value
+    }
+  }
+  return limits
+}
+
+/** Clamps a minutes value into the editable range; non-finite input falls back to the minimum. */
+export function clampLimitMinutes(minutes: number): number {
+  if (!Number.isFinite(minutes)) return MIN_APP_LIMIT_MINUTES
+  return Math.min(MAX_APP_LIMIT_MINUTES, Math.max(MIN_APP_LIMIT_MINUTES, minutes))
+}
+
+export async function loadAppLimits(): Promise<AppLimits> {
+  return parseAppLimits(await getItem(APP_LIMITS_STORAGE_KEY))
+}
+
+/** Persists the whole limits map — auto-save on every editor change. */
+export async function saveAppLimits(limits: AppLimits): Promise<void> {
+  await setItem(APP_LIMITS_STORAGE_KEY, JSON.stringify(limits))
+}

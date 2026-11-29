@@ -1,10 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildUsageList, formatMinutes, TOP_ROWS } from '../src/lib/usage'
-
-const REGISTRY = [
-  { name: 'Instagram', category: 'Social', color: '#ef799b', mark: 'Ig' },
-  { name: 'YouTube', category: 'Entertainment', color: '#f26464', mark: 'Yt' },
-]
+import { buildUsageList, colorForPackage, formatMinutes, TOP_ROWS } from '../src/lib/usage'
 
 describe('formatMinutes', () => {
   it('formats minutes as compact duration', () => {
@@ -16,32 +11,70 @@ describe('formatMinutes', () => {
   })
 })
 
+describe('colorForPackage', () => {
+  it('is deterministic: the same package always maps to the same color', () => {
+    expect(colorForPackage('com.instagram.android')).toBe(colorForPackage('com.instagram.android'))
+  })
+
+  it('returns palette hex colors', () => {
+    expect(colorForPackage('com.instagram.android')).toMatch(/^#[0-9a-f]{6}$/)
+  })
+
+  it('spreads different packages across several palette colors', () => {
+    const colors = new Set(
+      Array.from({ length: 50 }, (_, i) => colorForPackage(`pkg.example.${i}`)),
+    )
+    expect(colors.size).toBeGreaterThanOrEqual(3)
+  })
+})
+
 describe('buildUsageList', () => {
-  it('maps known apps to registry colors/marks and formats time', () => {
-    const rows = buildUsageList([{ appName: 'Instagram', minutes: 102 }], REGISTRY)
+  const CATALOG = [
+    {
+      packageName: 'com.instagram.android',
+      label: 'Instagram',
+      whitelisted: false,
+      todayMinutes: 12,
+    },
+    {
+      packageName: 'com.google.android.youtube',
+      label: 'YouTube',
+      whitelisted: false,
+      todayMinutes: 5,
+    },
+  ]
+
+  it('keeps the package name on each row and formats time', () => {
+    const rows = buildUsageList(
+      [{ appName: 'Instagram', packageName: 'com.instagram.android', minutes: 102 }],
+      CATALOG,
+    )
     expect(rows[0]).toMatchObject({
       name: 'Instagram',
-      category: 'Social',
-      color: '#ef799b',
-      mark: 'Ig',
+      packageName: 'com.instagram.android',
       minutes: 102,
       time: '1h 42m',
     })
+    expect(rows[0].mark).toBe('In')
   })
 
-  it('falls back to generated color and mark for unknown apps', () => {
-    const rows = buildUsageList([{ appName: 'Spotify', minutes: 24 }], REGISTRY)
-    expect(rows[0]).toMatchObject({ name: 'Spotify', category: 'Other' })
+  it('falls back to the stat label, a package-derived color and mark for unknown apps', () => {
+    const rows = buildUsageList(
+      [{ appName: 'Spotify', packageName: 'com.spotify.music', minutes: 24 }],
+      CATALOG,
+    )
+    expect(rows[0]).toMatchObject({ name: 'Spotify', packageName: 'com.spotify.music' })
     expect(rows[0].mark).toBe('Sp')
+    expect(rows[0].color).toBe(colorForPackage('com.spotify.music'))
   })
 
   it('filters out non-positive minutes', () => {
     const rows = buildUsageList(
       [
-        { appName: 'A', minutes: 10 },
-        { appName: 'B', minutes: 0 },
+        { appName: 'A', packageName: 'a.a.a', minutes: 10 },
+        { appName: 'B', packageName: 'b.b.b', minutes: 0 },
       ],
-      REGISTRY,
+      CATALOG,
     )
     expect(rows).toHaveLength(1)
   })

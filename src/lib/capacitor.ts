@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { UsageSummary } from './usage'
+import type { CatalogApp, UsageSummary } from './usage'
 
 export interface PlatformInfo {
   platform: string
@@ -18,6 +18,7 @@ export interface GlacierPlugin {
   getPlatformInfo(): Promise<PlatformInfo>
   getUsageStats(): Promise<UsageSummary>
   getWhitelist(): Promise<{ packages: string[] }>
+  getAppCatalog(): Promise<{ apps: CatalogApp[] }>
   startWatcher(): Promise<{ started: boolean }>
   getWatcherStatus(): Promise<WatcherStatus>
   openOverlaySettings(): Promise<{ opened: boolean }>
@@ -58,6 +59,29 @@ export async function getWhitelist(): Promise<{ packages: string[] }> {
     return await Glacier.getWhitelist()
   } catch {
     return { packages: [] }
+  }
+}
+
+/**
+ * The launcher-visible app catalog for the limit editor. On device this is
+ * the real queryIntentActivities list from getAppCatalog; off-device the
+ * preview shows an obviously-fake list (decision 13 of the limits plan) so
+ * nobody mistakes it for a real registry.
+ */
+const WEB_CATALOG_FALLBACK: CatalogApp[] = ['app 1', 'app 2', 'app 3'].map((label, index) => ({
+  packageName: `preview.app.${index + 1}`,
+  label,
+  whitelisted: false,
+  todayMinutes: 0,
+}))
+
+export async function getAppCatalog(): Promise<CatalogApp[]> {
+  if (!Capacitor.isNativePlatform()) return WEB_CATALOG_FALLBACK
+  try {
+    const { apps } = await Glacier.getAppCatalog()
+    return apps
+  } catch {
+    return WEB_CATALOG_FALLBACK
   }
 }
 
