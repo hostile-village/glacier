@@ -3,10 +3,8 @@ package com.example.hcigroupproject.glacier
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
-import android.content.Intent
 import android.os.Build
 import android.os.Process
-import android.provider.Settings
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
@@ -101,21 +99,40 @@ class GlacierPlugin : Plugin() {
         call.resolve(result)
     }
 
+    /** Starts the app-watching foreground service (no-op if already running). */
+    @PluginMethod
+    fun startWatcher(call: PluginCall) {
+        AppWatcherService.start(context)
+        val result = JSObject()
+        result.put("started", true)
+        call.resolve(result)
+    }
+
+    /** Honest permission/runtime state so the UI can render grant prompts. */
+    @PluginMethod
+    fun getWatcherStatus(call: PluginCall) {
+        val result = JSObject()
+        result.put("running", AppWatcherService.isRunning)
+        result.put("overlayPermission", WatcherPermissions.canDrawOverlays(context))
+        result.put("usageAccess", WatcherPermissions.usageAccessGranted(context))
+        call.resolve(result)
+    }
+
+    /** Deep-links to the "Display over other apps" grant screen. */
+    @PluginMethod
+    fun openOverlaySettings(call: PluginCall) {
+        val opened = WatcherPermissions.openOverlaySettings(context)
+        val result = JSObject()
+        result.put("opened", opened)
+        call.resolve(result)
+    }
+
+    /** Deep-links to the "Usage access" grant screen. */
     @PluginMethod
     fun openUsageAccessSettings(call: PluginCall) {
-        val ctx = context
-        try {
-            val intent = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-            // In some cases, a matching Activity may not exist — safeguard against that.
-            if (intent.resolveActivity(ctx.packageManager) == null) {
-                call.reject("Usage access settings are not available on this device")
-                return
-            }
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            ctx.startActivity(intent)
-            call.resolve()
-        } catch (e: Exception) {
-            call.reject("Unable to open usage access settings", e)
-        }
+        val opened = WatcherPermissions.openUsageAccessSettings(context)
+        val result = JSObject()
+        result.put("opened", opened)
+        call.resolve(result)
     }
 }
