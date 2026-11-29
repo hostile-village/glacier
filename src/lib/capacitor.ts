@@ -1,17 +1,77 @@
-import { Capacitor } from '@capacitor/core'
+import { Capacitor, registerPlugin } from '@capacitor/core'
 
-declare global {
-  interface Window {
-    Glacier?: {
-      getPlatformInfo: () => Promise<{ platform: string; sdkVersion: number; model: string }>
-    }
+export interface PlatformInfo {
+  platform: string
+  sdkVersion: number | null
+  model: string | null
+}
+
+export interface WatcherStatus {
+  running: boolean
+  overlayPermission: boolean
+  usageAccess: boolean
+}
+
+export interface GlacierPlugin {
+  getPlatformInfo(): Promise<PlatformInfo>
+  startWatcher(): Promise<{ started: boolean }>
+  getWatcherStatus(): Promise<WatcherStatus>
+  openOverlaySettings(): Promise<{ opened: boolean }>
+  openUsageAccessSettings(): Promise<{ opened: boolean }>
+}
+
+// Capacitor 8 proxy — the only door into the native Glacier plugin.
+// Do NOT call window.Glacier; Capacitor 8 never creates that global.
+const Glacier = registerPlugin<GlacierPlugin>('Glacier')
+
+const WEB_FALLBACK: PlatformInfo = { platform: 'web', sdkVersion: null, model: null }
+
+export async function getPlatformInfo(): Promise<PlatformInfo> {
+  if (!Capacitor.isNativePlatform()) return WEB_FALLBACK
+  try {
+    return await Glacier.getPlatformInfo()
+  } catch {
+    return WEB_FALLBACK
   }
 }
 
-export async function getPlatformInfo() {
+export async function getWatcherStatus(): Promise<WatcherStatus> {
   if (!Capacitor.isNativePlatform()) {
-    return { platform: 'web', sdkVersion: null, model: null }
+    return { running: false, overlayPermission: false, usageAccess: false }
   }
-  // @ts-ignore — Glacier plugin is registered natively
-  return window.Glacier?.getPlatformInfo() ?? { platform: 'android', sdkVersion: null, model: null }
+  try {
+    return await Glacier.getWatcherStatus()
+  } catch {
+    return { running: false, overlayPermission: false, usageAccess: false }
+  }
+}
+
+export async function startWatcher(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    const { started } = await Glacier.startWatcher()
+    return started
+  } catch {
+    return false
+  }
+}
+
+export async function openOverlaySettings(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    const { opened } = await Glacier.openOverlaySettings()
+    return opened
+  } catch {
+    return false
+  }
+}
+
+export async function openUsageAccessSettings(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    const { opened } = await Glacier.openUsageAccessSettings()
+    return opened
+  } catch {
+    return false
+  }
 }
