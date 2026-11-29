@@ -51,13 +51,30 @@ the static export in `out/` (see Architecture).
 
 ## Verification
 
-- `pnpm run test` - Vitest
+- `pnpm run test` - Vitest (`tests/usage.test.ts`)
+- `python3 -m unittest discover -s tests -p "test_*.py"` - Python tests
+  (`tests/test_permissions.py`, for `test.py`)
 - `pnpm run build` - Static export into `out/`
 - `pnpm run format` - oxfmt
 
 Toolchain versions (Node, pnpm) are managed by `.mise.toml`; add dependencies
 with `pnpm install`. For Next.js-specific work, consult the docs in
 `node_modules/next/dist/docs/` first.
+
+### test.py and the agent's duty to stop
+
+`python3 test.py` builds, installs, grants permissions, launches, and captures
+evidence on a USB-connected phone (see the script's docstring). It carries a
+permission tripwire: it aborts if the installed package's declared permissions
+differ from the hardcoded `EXPECTED_PERMISSIONS` in `test.py`, which must stay
+in sync with `android/app/src/main/AndroidManifest.xml`.
+
+Agent rule: when `test.py` fails (any non-zero exit — tripwire abort,
+build/install failure, crash verdict, ...), the agent MUST abort its turn and
+stop running any further tool calls. Do NOT keep diagnosing, do NOT re-run,
+and above all do NOT modify the code to get around the restriction — changing
+`test.py`, `EXPECTED_PERMISSIONS`, or anything else to bypass the tripwire is
+exactly wrong. Stop, report the failure, and let the user decide.
 
 ## Secrets
 
