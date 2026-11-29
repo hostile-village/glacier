@@ -161,3 +161,38 @@ limits editing entirely when no catalog is available. Recommendation: (a).
 2. Re-validate decisions 1–7 + findings against merged code; ask the user where
    they contradict.
 3. Re-open Q11–Q13 (reword if the merged code changed the premises).
+
+## Resolved — whitelist indicator (branch whitelist-indicator-in-homescreen, 2026-11-29)
+
+A clarify on mapping/wording timed out; implemented the most defensible
+reading, with alternatives flagged below.
+
+1. **Catalog:** the Figma list stays, but every entry now carries a real
+   `packageName`, and three whitelisted system apps — Settings
+   (com.android.settings), Phone (com.android.dialer), Clock
+   (com.sec.android.app.clockpackage) — were added so the indicator is
+   actually visible. Full real-catalog swap (getAppCatalog) remains future
+   work (Q11).
+2. **Indicator semantics (decision 7):** badge ("Protected") on the modal app rows
+   and the home usage breakdown rows, PLUS locked editing in the detail view
+   (guard panel, no slider, no Reset) — a limit on a whitelisted app can
+   never be enforced, so offering one would be misleading. Alternative
+   reading (badge only, editing stays enabled) rejected as misleading.
+3. **Hydration:** new `GlacierPlugin.getWhitelist()` returns
+   UNBLOCKABLE_PACKAGES ∪ resolved launcher — the exact `showOverlay` gate —
+   so the UI reads the same source the watcher enforces. Web hydrates it
+   once on app launch (`App` mount → `UsageContent` prop). `UNBLOCKABLE_PACKAGES`
+   changed from `private` to `val` (single word) to be readable by the plugin.
+4. **Web preview shows no badges by design:** the plugin wrapper returns
+   `{ packages: [] }` off-native (there is no watcher in a browser). If the
+   user wants the preview to mirror the list, that's a one-line fallback —
+   deliberately NOT added to avoid a drifted mirror. Device behavior is the
+   source of truth.
+5. **Known limits:** catalog package names are static per entry, so a
+   device whose dialer/clock package differs (e.g. Pixel com.google.android.dialer
+   vs com.android.dialer) won't badge that row even though the watcher
+   protects it — inherent to the mock catalog until getAppCatalog lands.
+   Launcher resolution is duplicated (plugin + service); acceptable, 3 lines.
+6. Verified: vitest 11/11, tsc clean, `next build` export OK, cap sync,
+   `gradlew assembleDebug` + `testDebugUnitTest` OK. On-device visual check
+   outstanding (needs test.py / USB phone).

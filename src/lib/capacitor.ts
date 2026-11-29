@@ -17,6 +17,7 @@ export interface WatcherStatus {
 export interface GlacierPlugin {
   getPlatformInfo(): Promise<PlatformInfo>
   getUsageStats(): Promise<UsageSummary>
+  getWhitelist(): Promise<{ packages: string[] }>
   startWatcher(): Promise<{ started: boolean }>
   getWatcherStatus(): Promise<WatcherStatus>
   openOverlaySettings(): Promise<{ opened: boolean }>
@@ -46,14 +47,38 @@ export async function getUsageData(): Promise<UsageSummary> {
   return await Glacier.getUsageStats()
 }
 
+/**
+ * The never-pause whitelist (AppWatcherService.UNBLOCKABLE_PACKAGES plus the
+ * resolved launcher), hydrated from Kotlin on app launch. Empty on web —
+ * there is no watcher there, so nothing is protected.
+ */
+export async function getWhitelist(): Promise<{ packages: string[] }> {
+  if (!Capacitor.isNativePlatform()) return { packages: [] }
+  try {
+    return await Glacier.getWhitelist()
+  } catch {
+    return { packages: [] }
+  }
+}
+
 export async function getWatcherStatus(): Promise<WatcherStatus> {
   if (!Capacitor.isNativePlatform()) {
-    return { running: false, overlayPermission: false, usageAccess: false, batteryOptimizationExempt: false }
+    return {
+      running: false,
+      overlayPermission: false,
+      usageAccess: false,
+      batteryOptimizationExempt: false,
+    }
   }
   try {
     return await Glacier.getWatcherStatus()
   } catch {
-    return { running: false, overlayPermission: false, usageAccess: false, batteryOptimizationExempt: false }
+    return {
+      running: false,
+      overlayPermission: false,
+      usageAccess: false,
+      batteryOptimizationExempt: false,
+    }
   }
 }
 
