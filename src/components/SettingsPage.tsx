@@ -2,6 +2,12 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import {
+  getWatcherStatus,
+  requestBatteryOptimizationExemption,
+  startWatcher,
+} from '@/lib/capacitor'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
 
@@ -110,6 +116,49 @@ export function SettingsPage({
 }) {
   const [message, setMessage] = useState('')
   const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
+
+  const native = Capacitor.isNativePlatform()
+  const [watcherRunning, setWatcherRunning] = useState(false)
+  const [batteryExempt, setBatteryExempt] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    if (!native) return
+    let cancelled = false
+    const refresh = () => {
+      void getWatcherStatus().then((status) => {
+        if (cancelled) return
+        setWatcherRunning(status.running)
+        setBatteryExempt(status.batteryOptimizationExempt)
+      })
+    }
+    refresh()
+    // The system battery dialog or settings screen pauses this WebView;
+    // re-check when the user comes back so the card reflects their choice.
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') refresh()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [native])
+
+  const onStartWatcher = () => {
+    void startWatcher().then((started) => {
+      if (started) {
+        setWatcherRunning(true)
+      } else {
+        setMessage('Could not start the app watcher.')
+      }
+    })
+  }
+
+  const onRequestBatteryExemption = () => {
+    void requestBatteryOptimizationExemption().then((opened) => {
+      if (!opened) setMessage('Could not open battery settings on this device.')
+    })
+  }
 
   useEffect(() => {
     let cancelled = false
@@ -356,6 +405,64 @@ export function SettingsPage({
               </span>
             </label>
           </section>
+          {native && (
+            <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
+              <div className="mb-4">
+                <span className="eyebrow">App pauser</span>
+                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">
+                  Keep the pauser running
+                </h3>
+              </div>
+              <div className="grid gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--line)] px-4 py-3">
+                  <span>
+                    <strong className="block text-[11px]">App watcher</strong>
+                    <small className="mt-1 block text-[9px] leading-4 text-[var(--muted)]">
+                      Watches apps opening and shows the pause screen. Restarts
+                      itself after a reboot.
+                    </small>
+                  </span>
+                  {watcherRunning ? (
+                    <span className="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[9px] font-extrabold text-emerald-700">
+                      Running
+                    </span>
+                  ) : (
+                    <button
+                      className="rounded-lg bg-[#173f50] px-2.5 py-1.5 text-[9px] font-bold text-white"
+                      onClick={onStartWatcher}
+                      type="button"
+                    >
+                      Start watcher
+                    </button>
+                  )}
+                </div>
+                <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
+                  <strong className="block text-[11px]">Battery optimization</strong>
+                  <small className="mt-1 block text-[9px] leading-4 text-[var(--muted)]">
+                    Phones save battery by killing background apps. Exempting
+                    Glacier stops the system from killing the watcher.
+                  </small>
+                  <div className="mt-3">
+                    {batteryExempt === null ? (
+                      <span className="text-[9px] text-[var(--muted)]">Checking…</span>
+                    ) : batteryExempt ? (
+                      <span className="block rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[9px] font-extrabold text-emerald-700">
+                        Exempt — the system won't kill the watcher
+                      </span>
+                    ) : (
+                      <button
+                        className="w-full rounded-xl bg-[#173f50] px-3 py-2 text-[10px] font-bold text-white"
+                        onClick={onRequestBatteryExemption}
+                        type="button"
+                      >
+                        Allow background running
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
           <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
             <div className="mb-4 flex items-end justify-between gap-3">
               <div>

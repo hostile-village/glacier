@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
 
@@ -79,6 +80,41 @@ object WatcherPermissions {
         return if (intent.resolveActivity(context.packageManager) != null) {
             context.startActivity(intent)
             true
+        } else {
+            false
+        }
+    }
+
+    /**
+     * True when the app sits on the "Don't optimize" whitelist. Without the
+     * exemption, Doze / App Standby and aggressive OEM battery managers can
+     * kill the watcher service process even though it runs in the foreground.
+     */
+    fun ignoringBatteryOptimizations(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
+    }
+
+    /**
+     * Asks the system to exempt Glacier from battery optimizations: fires the
+     * one-tap system dialog (ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS),
+     * falling back to the full battery-optimization settings list when the
+     * dialog intent has no handler on this device/ROM. Returns false when
+     * nothing could be launched. (The direct dialog is Play-policy-sensitive,
+     * but this app is a single-user prototype, not Play-distributed.)
+     */
+    fun requestBatteryOptimizationExemption(context: Context): Boolean {
+        val direct = Intent(
+            Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+            Uri.parse("package:${context.packageName}")
+        ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (direct.resolveActivity(context.packageManager) != null) {
+            return runCatching { context.startActivity(direct) }.isSuccess
+        }
+        val settings = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return if (settings.resolveActivity(context.packageManager) != null) {
+            runCatching { context.startActivity(settings) }.isSuccess
         } else {
             false
         }

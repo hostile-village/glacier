@@ -21,6 +21,8 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -54,8 +56,13 @@ import java.io.IOException
  * while "nevermind" earns nothing: reopening the refused app pauses it
  * again immediately.
  *
- * The watcher never pauses [UNBLOCKABLE_PACKAGES] (settings, home screen,
- * phone, system shells) or this app itself, and it is started on device
+ * Safety net: the overlay always dismisses itself (no credit) when the
+ * paused app stops being the foreground — user left via Home/recents, screen
+ * off/keyguard, crash, or force-stop — and when the overlay page fails to
+ * load or its WebView renderer dies, so the block can never outlive the app
+ * it is pausing or leave a dead layer over the screen.
+ *
+ * The watcher never pauses [UNBLOCKABLE_PACKAGES] and it is started on device
  * boot (see [BootReceiver]) with no in-app kill switch.
  */
 class AppWatcherService : Service() {
@@ -73,6 +80,12 @@ class AppWatcherService : Service() {
     private var lastForeground: String? = null
 
     private var watcherStarted = false
+
+    /** Dismisses the overlay if its page never finishes loading. */
+    private val overlayLoadTimeout = Runnable {
+        Log.w(TAG, "Overlay page load timed out — dismissing overlay")
+        dismissOverlay()
+    }
 
     private val dismissedAt = HashMap<String, Long>()
 
@@ -92,6 +105,18 @@ class AppWatcherService : Service() {
         }
     }
 
+    /**
+     * Sets the initial foreground baseline and starts the per-second watch
+     * loop. Runs once per process, [WATCH_START_DELAY_MS] after the service
+     * starts — see that constant for the crash-loop safety rationale.
+     */
+    private val startWatchRunnable = Runnable {
+        // Baseline: never pause the app that is ALREADY open when the
+        // watcher starts. Only react to app-open transitions from here on.
+        lastForeground = foregroundPackageNow()
+        mainHandler.post(watchRunnable)
+    }
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -99,16 +124,20 @@ class AppWatcherService : Service() {
         isRunning = true
         if (!watcherStarted) {
             watcherStarted = true
-            // Baseline: never pause the app that is ALREADY open when the
-            // watcher starts. Only react to app-open transitions from here on.
-            lastForeground = foregroundPackageNow()
-            mainHandler.post(watchRunnable)
+            // Safety valve: keep the watcher quiet for WATCH_START_DELAY_MS
+            // after (re)start so a crash -> overlay -> crash loop (process
+            // dies, START_STICKY restarts, overlay reappears) gives the user
+            // a window to force-stop or uninstall before any pause can be
+            // shown again. The baseline is taken when the loop actually
+            // starts, so whatever is open at that moment stays exempt.
+            mainHandler.postDelayed(startWatchRunnable, WATCH_START_DELAY_MS)
         }
         return START_STICKY
     }
 
     override fun onDestroy() {
         mainHandler.removeCallbacks(watchRunnable)
+        mainHandler.removeCallbacks(startWatchRunnable)
         dismissOverlay()
         isRunning = false
         super.onDestroy()
@@ -120,10 +149,13 @@ class AppWatcherService : Service() {
 
     private fun onWatchTick() {
         if (overlayVisible) {
-            // The user left the paused app (Home / recents): the pause has
-            // served its purpose, drop the overlay instead of floating it
-            // over whatever comes next.
-            if (foregroundPackageNow() == null) dismissOverlay()
+            // The paused app is no longer the foreground thing: the user left
+            // (Home / recents), the screen went off / keyguard came up, or the
+            // paused app crashed or was force-stopped and something else came
+            // forward. The pause has served its purpose — drop the overlay
+            // instead of floating it over whatever comes next. "Decline": an
+            // interrupted pause grants no credit, so a reopen pauses again.
+            if (foregroundPackageNow() != overlayPackage) dismissOverlay()
             return
         }
         val pkg = foregroundPackageNow() ?: return
@@ -171,9 +203,10 @@ class AppWatcherService : Service() {
 
     /**
      * Reads the most recent activity events for the lookback window and
-     * derives the current foreground app. Carries the last known package
-     * forward when the window holds no new activity events (a resumed app
-     * sits quietly in the foreground without emitting events every second).
+     * derives the current foreground app via [ForegroundTracker]. Carries the
+     * last known package forward when the window holds no new activity events
+     * (a resumed app sits quietly in the foreground without emitting events
+     * every second).
      */
     private fun foregroundPackageNow(): String? {
         if (!WatcherPermissions.usageAccessGranted(this)) return null
@@ -181,16 +214,12 @@ class AppWatcherService : Service() {
         val end = System.currentTimeMillis()
         val events = runCatching { usm.queryEvents(end - LOOKBACK_MS, end) }.getOrNull() ?: return null
 
-        var current = lastForeground
+        val decoded = ArrayList<ForegroundTracker.Event>()
         val event = UsageEvents.Event()
         while (events.getNextEvent(event)) {
-            when (event.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> current = event.packageName
-                UsageEvents.Event.MOVE_TO_BACKGROUND,
-                UsageEvents.Event.ACTIVITY_STOPPED -> current = null
-            }
+            decoded.add(ForegroundTracker.Event(event.eventType, event.packageName))
         }
-        return current
+        return ForegroundTracker.foregroundAfter(decoded, lastForeground)
     }
 
     private fun resolveLauncherPackage(): String? {
@@ -237,9 +266,37 @@ class AppWatcherService : Service() {
                 ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
 
                 override fun onPageFinished(view: WebView?, url: String?) {
+                    mainHandler.removeCallbacks(overlayLoadTimeout)
                     // Installed on every page the overlay loads; see
                     // OVERLAY_SCRIPT for the dismissal rules.
                     runCatching { view?.evaluateJavascript(OVERLAY_SCRIPT, null) }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    // A failed main-frame load (paused.html missing or corrupt
+                    // in the asset bundle) would leave a blank overlay trapping
+                    // the screen — dismiss it instead.
+                    if (request?.isForMainFrame == true) {
+                        Log.w(TAG, "Overlay page failed to load (code ${error?.errorCode}) — dismissing overlay")
+                        dismissOverlay()
+                    }
+                }
+
+                override fun onRenderProcessGone(
+                    view: WebView?,
+                    detail: RenderProcessGoneDetail?
+                ): Boolean {
+                    // The overlay's renderer crashed (OOM / WebView bug); the
+                    // frozen layer would block the screen with no way out.
+                    // Returning true takes over the crash so the service stays
+                    // alive long enough to dismiss.
+                    Log.w(TAG, "Overlay renderer crashed — dismissing overlay")
+                    dismissOverlay()
+                    return true
                 }
             }
             addJavascriptInterface(OverlayBridge(pkg), "AndroidOverlay")
@@ -274,6 +331,10 @@ class AppWatcherService : Service() {
 
         wm.addView(root, params)
 
+        // Safety net: if the overlay page never finishes loading (stale asset
+        // bundle, wedged renderer), do not leave a dead layer over the screen.
+        mainHandler.postDelayed(overlayLoadTimeout, OVERLAY_LOAD_TIMEOUT_MS)
+
         overlayRoot = root
         overlayWebView = webView
         overlayPackage = pkg
@@ -282,6 +343,7 @@ class AppWatcherService : Service() {
 
     private fun dismissOverlay(outcome: String = "decline") {
         mainHandler.post {
+            mainHandler.removeCallbacks(overlayLoadTimeout)
             val root = overlayRoot
             val webView = overlayWebView
             overlayRoot = null
@@ -359,7 +421,7 @@ class AppWatcherService : Service() {
 
         val notification = NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Glacier is watching")
-            .setContentText("Apps that open will be paused.")
+            .setContentText("If you open apps past your limits, a pause will be enforced")
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentIntent(contentIntent)
             .setOngoing(true)
@@ -383,6 +445,18 @@ class AppWatcherService : Service() {
         private const val LOOKBACK_MS = 2_000L
 
         /**
+         * Grace period after the service (re)starts before the watch loop
+         * begins. Safety valve: if a crash -> overlay -> crash loop starts
+         * (process dies, START_STICKY brings the service back, the overlay
+         * reappears), the user gets this window — with the foreground
+         * notification already showing — to force-stop or uninstall before
+         * any pause can be displayed again. The baseline is taken when the
+         * loop actually starts, so whatever is open at that moment stays
+         * exempt; only transitions after the delay can trigger a pause.
+         */
+        private const val WATCH_START_DELAY_MS = 15_000L
+
+        /**
          * Re-pause cadence, anchored to the moment the overlay was last
          * dismissed for a given app. The app gets this much quiet foreground
          * time; once it elapses with the app still open, the pause prompt
@@ -399,7 +473,8 @@ class AppWatcherService : Service() {
         /**
          * Packages the watcher must never pause: settings, home screens,
          * phone/telephony UI, system shells and permission dialogs. The
-         * resolved launcher is additionally excluded at runtime.
+         * resolved launcher is additionally excluded at runtime. Also
+         * includes Glacier itself and the system clock app.
          */
         private val UNBLOCKABLE_PACKAGES = setOf(
             "com.android.systemui",
@@ -415,16 +490,22 @@ class AppWatcherService : Service() {
             "com.huawei.android.launcher",
             "org.lineageos.trebuchet",
             "com.android.dialer",
+            "com.samsung.android.dialer",
             "com.google.android.dialer",
             "com.android.phone",
             "com.android.incallui",
             "com.android.server.telecom",
             "com.android.permissioncontroller",
-            "com.google.android.permissioncontroller"
+            "com.google.android.permissioncontroller",
+            "com.example.hcigroupproject.glacier",
+            "com.sec.android.app.clockpackage"
         )
 
         private const val OVERLAY_DOMAIN = "glacier.local"
         private const val OVERLAY_BASE_URL = "https://$OVERLAY_DOMAIN/"
+
+        /** How long the overlay page may take to load before it is dismissed. */
+        private const val OVERLAY_LOAD_TIMEOUT_MS = 10_000L
 
         /**
          * Runs on every page the overlay loads (paused → confirm → penalty,

@@ -115,6 +115,7 @@ class GlacierPlugin : Plugin() {
         result.put("running", AppWatcherService.isRunning)
         result.put("overlayPermission", WatcherPermissions.canDrawOverlays(context))
         result.put("usageAccess", WatcherPermissions.usageAccessGranted(context))
+        result.put("batteryOptimizationExempt", WatcherPermissions.ignoringBatteryOptimizations(context))
         call.resolve(result)
     }
 
@@ -131,6 +132,18 @@ class GlacierPlugin : Plugin() {
     @PluginMethod
     fun openUsageAccessSettings(call: PluginCall) {
         val opened = WatcherPermissions.openUsageAccessSettings(context)
+        val result = JSObject()
+        result.put("opened", opened)
+        call.resolve(result)
+    }
+
+    /**
+     * Asks the system to exempt Glacier from battery optimizations (one-tap
+     * dialog, or the battery settings list when the dialog is unavailable).
+     */
+    @PluginMethod
+    fun requestBatteryOptimizationExemption(call: PluginCall) {
+        val opened = WatcherPermissions.requestBatteryOptimizationExemption(context)
         val result = JSObject()
         result.put("opened", opened)
         call.resolve(result)

@@ -11,6 +11,7 @@ export interface WatcherStatus {
   running: boolean
   overlayPermission: boolean
   usageAccess: boolean
+  batteryOptimizationExempt: boolean
 }
 
 export interface GlacierPlugin {
@@ -20,6 +21,7 @@ export interface GlacierPlugin {
   getWatcherStatus(): Promise<WatcherStatus>
   openOverlaySettings(): Promise<{ opened: boolean }>
   openUsageAccessSettings(): Promise<{ opened: boolean }>
+  requestBatteryOptimizationExemption(): Promise<{ opened: boolean }>
 }
 
 // Capacitor 8 proxy — the only door into the native Glacier plugin.
@@ -46,12 +48,12 @@ export async function getUsageData(): Promise<UsageSummary> {
 
 export async function getWatcherStatus(): Promise<WatcherStatus> {
   if (!Capacitor.isNativePlatform()) {
-    return { running: false, overlayPermission: false, usageAccess: false }
+    return { running: false, overlayPermission: false, usageAccess: false, batteryOptimizationExempt: false }
   }
   try {
     return await Glacier.getWatcherStatus()
   } catch {
-    return { running: false, overlayPermission: false, usageAccess: false }
+    return { running: false, overlayPermission: false, usageAccess: false, batteryOptimizationExempt: false }
   }
 }
 
@@ -79,6 +81,16 @@ export async function openUsageAccessSettings(): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) return false
   try {
     const { opened } = await Glacier.openUsageAccessSettings()
+    return opened
+  } catch {
+    return false
+  }
+}
+
+export async function requestBatteryOptimizationExemption(): Promise<boolean> {
+  if (!Capacitor.isNativePlatform()) return false
+  try {
+    const { opened } = await Glacier.requestBatteryOptimizationExemption()
     return opened
   } catch {
     return false

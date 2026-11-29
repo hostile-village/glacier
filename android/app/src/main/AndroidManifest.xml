@@ -27,7 +27,8 @@
         <service
             android:name=".AppWatcherService"
             android:exported="false"
-            android:foregroundServiceType="specialUse">
+            android:foregroundServiceType="specialUse"
+            android:stopWithTask="false">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Watches for apps opening and shows the Glacier pause screen over them" />
@@ -74,6 +75,13 @@
 
     <!-- App watcher: notification for the persistent foreground indicator. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- App watcher: request exemption from battery optimization (Doze / App
+         Standby / OEM battery managers) so the system does not kill the
+         watcher service. Normal permission, auto-granted at install. The
+         Play-policy caveat for this permission does not apply here: this app
+         is a single-user prototype, not Play-distributed. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <!-- App watcher: re-arm after device boot / app update. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

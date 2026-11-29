@@ -25,9 +25,18 @@ Safety notes:
   * Every command is a list of arguments. shell=True is never used locally.
   * adb shell joins its arguments and re-parses them on the phone, so APP_ID and the
     device serial are validated against strict patterns before being used.
-  * The only things this script runs on the phone: pm list, appops set/get, am
-    force-stop, monkey, input keyevent, wm dismiss-keyguard, pidof, ps, screencap,
-    uiautomator dump, and logcat. It also deletes the one /sdcard UI dump it creates.
+  * Permission tripwire: the first thing the script does with the phone (right after
+    device discovery) is ask it for the installed package's manifest-declared
+    permissions via `dumpsys package` and compare them to the hardcoded
+    EXPECTED_PERMISSIONS set below. If they differ in any way (extra or missing
+    permission), the script aborts before running any other adb command. The only
+    adb commands that can ever run ahead of the check are `adb devices` (to find
+    the phone) and the `dumpsys` read itself. The check runs again after install,
+    so a first install is only allowed through if the installed copy matches too.
+  * The only things this script runs on the phone: dumpsys package, pm list,
+    appops set/get, am force-stop, monkey, input keyevent, wm dismiss-keyguard,
+    pidof, ps, screencap, uiautomator dump, and logcat. It also deletes the one
+    /sdcard UI dump it creates.
 """
 
 from __future__ import annotations
@@ -45,7 +54,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-TOTAL_STEPS = 9
+TOTAL_STEPS = 11
 ADB_TIMEOUT = 30  # seconds for any single adb call
 
 # Android application IDs: dot-separated segments, each starting with a letter.
@@ -56,6 +65,55 @@ PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 GRADLE_ID_RE = re.compile(r'applicationId\s*=?\s*"([^"]+)"')
 JS_ISSUE_RE = re.compile(r"uncaught|unimplemented|not implemented|error", re.IGNORECASE)
 WEB_LOG_RE = re.compile(r"Capacitor|chromium|Console")
+
+# The exact permission surface the app's manifest declares (also what the
+# package on the phone must report). If the installed package differs in any
+# way, the script refuses to run any further adb commands: the package may have
+# been rebuilt with different permissions, or another app may be using the same
+# ID. Keep this in sync with android/app/src/main/AndroidManifest.xml.
+EXPECTED_PERMISSIONS = frozenset({
+    "android.permission.INTERNET",
+    "android.permission.PACKAGE_USAGE_STATS",
+    "android.permission.QUERY_ALL_PACKAGES",
+    "android.permission.SYSTEM_ALERT_WINDOW",
+    "android.permission.FOREGROUND_SERVICE",
+    "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+    "android.permission.POST_NOTIFICATIONS",
+    "android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS",
+    "android.permission.RECEIVE_BOOT_COMPLETED",
+})
+
+# Header line of the manifest-declared permissions block in `dumpsys package`.
+PERM_HEADER_RE = re.compile(r"^requested\s*permissions:\s*$", re.IGNORECASE)
+
+
+def parse_declared_permissions(dump: str) -> frozenset[str] | None:
+    """Extract the manifest-declared permissions from `dumpsys package <app>`.
+
+    Returns the set of permission names the package asks for, or None when the
+    package is not installed ("Unable to find package"). Fail-closed: any other
+    unparseable input yields an empty set, which the caller treats as a changed
+    package and aborts.
+    """
+    if "Unable to find package" in dump:
+        return None
+    perms: set[str] = set()
+    in_block = False
+    for line in dump.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            continue
+        indent = len(line) - len(line.lstrip())
+        if not in_block:
+            if PERM_HEADER_RE.match(stripped):
+                in_block = True
+            continue
+        # Inside the block: entries are indented bare permission names; the
+        # next section header (e.g. "install permissions:") ends the block.
+        if indent < 1 or stripped.endswith(":"):
+            break
+        perms.add(stripped)
+    return frozenset(perms)
 
 
 class Fail(Exception):
@@ -189,6 +247,42 @@ class Tester:
         if not APP_ID_RE.match(self.app_id):
             raise Fail(f"App ID looks invalid or unsafe: {self.app_id!r}")
         self.ok(self.app_id)
+
+    def verify_permissions(self, label: str, *, must_be_installed: bool) -> None:
+        """Tripwire: abort unless the installed package's declared permissions
+        are exactly EXPECTED_PERMISSIONS. Called before anything else touches
+        the phone, so a changed package gets no further adb commands; called
+        again after install so a fresh copy is verified too."""
+        self.step(f"Verifying {label} permissions match the expected baseline")
+        dump = self.adb("shell", "dumpsys", "package", self.app_id, check=False)
+        if dump.returncode != 0:
+            raise Fail(f"Could not read the permissions of {self.app_id} "
+                       "(dumpsys failed). Refusing to run any further adb commands.")
+        current = parse_declared_permissions(dump.stdout + dump.stderr)
+        if current is None:
+            if must_be_installed:
+                raise Fail(f"{self.app_id} is not installed; cannot verify its permissions.")
+            self.ok(f"{self.app_id} is not installed yet - nothing to verify; "
+                    "will check again after the install step")
+            return
+        missing = sorted(EXPECTED_PERMISSIONS - current)
+        extra = sorted(current - EXPECTED_PERMISSIONS)
+        if missing or extra:
+            detail: list[str] = []
+            if extra:
+                detail.append(f"   unexpected: {', '.join(extra)}")
+            if missing:
+                detail.append(f"   missing:    {', '.join(missing)}")
+            raise Fail(
+                f"STOP: the permissions of {self.app_id} have changed from the "
+                f"expected baseline ({label}).\n"
+                + "\n".join(detail)
+                + "\nThe package may have been rebuilt with different permissions, or the app ID\n"
+                "may now belong to a different app. No further adb commands will be run.\n"
+                "If this change is intentional, update EXPECTED_PERMISSIONS in test.py\n"
+                "to match android/app/src/main/AndroidManifest.xml."
+            )
+        self.ok(f"{label} permissions match the expected set ({len(current)} permissions)")
 
     def build_web(self) -> None:
         self.step("Building web assets")
@@ -352,9 +446,11 @@ class Tester:
         self.check_tools()
         self.pick_device()
         self.resolve_app_id()
+        self.verify_permissions("installed package", must_be_installed=False)
         self.build_web()
         self.cap_sync()
         self.install()
+        self.verify_permissions("installed copy", must_be_installed=True)
         self.grant_permissions()
         pid = self.launch()
         out = self.capture(pid)
