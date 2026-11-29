@@ -475,8 +475,12 @@ class AppWatcherService : Service() {
          * phone/telephony UI, system shells and permission dialogs. The
          * resolved launcher is additionally excluded at runtime. Also
          * includes Glacier itself and the system clock app.
+         *
+         * Exposed to the web UI through [GlacierPlugin.getWhitelist] so the
+         * homescreen limit editor can mark protected apps — the UI reads the
+         * same source the watcher enforces and cannot drift from it.
          */
-        private val UNBLOCKABLE_PACKAGES = setOf(
+        val UNBLOCKABLE_PACKAGES = setOf(
             "com.android.systemui",
             "com.android.keyguard",
             "android",

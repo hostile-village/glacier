@@ -24,7 +24,8 @@ import {
 } from '@/lib/local-profile'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
-import { getUsageData, openUsageAccessSettings } from '@/lib/capacitor'
+import { getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
+import { EMPTY_WHITELIST, isWhitelisted, toWhitelist, type Whitelist } from '@/lib/whitelist'
 import {
   buildUsageList,
   formatMinutes,
@@ -937,6 +938,7 @@ function FocusPage({
 
 type InstalledApp = {
   name: string
+  packageName: string
   category: string
   color: string
   mark: string
@@ -944,26 +946,194 @@ type InstalledApp = {
 }
 
 const INSTALLED_APPS: InstalledApp[] = [
-  { name: 'Instagram', category: 'Social', color: '#ef799b', mark: 'Ig', defaultLimit: 90 },
-  { name: 'YouTube', category: 'Entertainment', color: '#f26464', mark: 'Yt', defaultLimit: 60 },
-  { name: 'Messages', category: 'Communication', color: '#53bd8c', mark: 'Ms', defaultLimit: 60 },
-  { name: 'Safari', category: 'Productivity', color: '#58a7dc', mark: 'Sf', defaultLimit: 60 },
-  { name: 'Spotify', category: 'Music', color: '#47b87d', mark: 'Sp', defaultLimit: 45 },
-  { name: 'Maps', category: 'Navigation', color: '#e9a458', mark: 'Mp', defaultLimit: 30 },
-  { name: 'TikTok', category: 'Social', color: '#2b3240', mark: 'Tt', defaultLimit: 45 },
-  { name: 'X', category: 'Social', color: '#394652', mark: 'X', defaultLimit: 30 },
-  { name: 'Reddit', category: 'Social', color: '#f07144', mark: 'Rd', defaultLimit: 45 },
-  { name: 'Discord', category: 'Communication', color: '#6b79f5', mark: 'Dc', defaultLimit: 60 },
-  { name: 'Slack', category: 'Work', color: '#845ec2', mark: 'Sl', defaultLimit: 90 },
-  { name: 'Gmail', category: 'Productivity', color: '#e6635a', mark: 'Gm', defaultLimit: 45 },
-  { name: 'Netflix', category: 'Entertainment', color: '#d94848', mark: 'Nf', defaultLimit: 90 },
-  { name: 'Twitch', category: 'Entertainment', color: '#915ce6', mark: 'Tw', defaultLimit: 60 },
-  { name: 'Notion', category: 'Productivity', color: '#4a5568', mark: 'Nt', defaultLimit: 120 },
-  { name: 'Chrome', category: 'Productivity', color: '#4b9be0', mark: 'Ch', defaultLimit: 90 },
-  { name: 'Snapchat', category: 'Social', color: '#e4be38', mark: 'Sc', defaultLimit: 30 },
-  { name: 'Uber', category: 'Navigation', color: '#2e3842', mark: 'Ub', defaultLimit: 30 },
-  { name: 'Duolingo', category: 'Education', color: '#58cc52', mark: 'Dl', defaultLimit: 45 },
-  { name: 'Kindle', category: 'Reading', color: '#3b82c4', mark: 'Kd', defaultLimit: 60 },
+  {
+    name: 'Instagram',
+    packageName: 'com.instagram.android',
+    category: 'Social',
+    color: '#ef799b',
+    mark: 'Ig',
+    defaultLimit: 90,
+  },
+  {
+    name: 'YouTube',
+    packageName: 'com.google.android.youtube',
+    category: 'Entertainment',
+    color: '#f26464',
+    mark: 'Yt',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Messages',
+    packageName: 'com.google.android.apps.messaging',
+    category: 'Communication',
+    color: '#53bd8c',
+    mark: 'Ms',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Safari',
+    packageName: 'com.android.browser',
+    category: 'Productivity',
+    color: '#58a7dc',
+    mark: 'Sf',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Spotify',
+    packageName: 'com.spotify.music',
+    category: 'Music',
+    color: '#47b87d',
+    mark: 'Sp',
+    defaultLimit: 45,
+  },
+  {
+    name: 'Maps',
+    packageName: 'com.google.android.apps.maps',
+    category: 'Navigation',
+    color: '#e9a458',
+    mark: 'Mp',
+    defaultLimit: 30,
+  },
+  {
+    name: 'TikTok',
+    packageName: 'com.zhiliaoapp.musically',
+    category: 'Social',
+    color: '#2b3240',
+    mark: 'Tt',
+    defaultLimit: 45,
+  },
+  {
+    name: 'X',
+    packageName: 'com.twitter.android',
+    category: 'Social',
+    color: '#394652',
+    mark: 'X',
+    defaultLimit: 30,
+  },
+  {
+    name: 'Reddit',
+    packageName: 'com.reddit.frontpage',
+    category: 'Social',
+    color: '#f07144',
+    mark: 'Rd',
+    defaultLimit: 45,
+  },
+  {
+    name: 'Discord',
+    packageName: 'com.discord',
+    category: 'Communication',
+    color: '#6b79f5',
+    mark: 'Dc',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Slack',
+    packageName: 'com.slack',
+    category: 'Work',
+    color: '#845ec2',
+    mark: 'Sl',
+    defaultLimit: 90,
+  },
+  {
+    name: 'Gmail',
+    packageName: 'com.google.android.gm',
+    category: 'Productivity',
+    color: '#e6635a',
+    mark: 'Gm',
+    defaultLimit: 45,
+  },
+  {
+    name: 'Netflix',
+    packageName: 'com.netflix.mediaclient',
+    category: 'Entertainment',
+    color: '#d94848',
+    mark: 'Nf',
+    defaultLimit: 90,
+  },
+  {
+    name: 'Twitch',
+    packageName: 'tv.twitch.android.app',
+    category: 'Entertainment',
+    color: '#915ce6',
+    mark: 'Tw',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Notion',
+    packageName: 'notion.id',
+    category: 'Productivity',
+    color: '#4a5568',
+    mark: 'Nt',
+    defaultLimit: 120,
+  },
+  {
+    name: 'Chrome',
+    packageName: 'com.android.chrome',
+    category: 'Productivity',
+    color: '#4b9be0',
+    mark: 'Ch',
+    defaultLimit: 90,
+  },
+  {
+    name: 'Snapchat',
+    packageName: 'com.snapchat.android',
+    category: 'Social',
+    color: '#e4be38',
+    mark: 'Sc',
+    defaultLimit: 30,
+  },
+  {
+    name: 'Uber',
+    packageName: 'com.ubercab',
+    category: 'Navigation',
+    color: '#2e3842',
+    mark: 'Ub',
+    defaultLimit: 30,
+  },
+  {
+    name: 'Duolingo',
+    packageName: 'com.duolingo',
+    category: 'Education',
+    color: '#58cc52',
+    mark: 'Dl',
+    defaultLimit: 45,
+  },
+  {
+    name: 'Kindle',
+    packageName: 'com.amazon.kindle',
+    category: 'Reading',
+    color: '#3b82c4',
+    mark: 'Kd',
+    defaultLimit: 60,
+  },
+  // Whitelisted system apps: the watcher never pauses these (they are in
+  // UNBLOCKABLE_PACKAGES), so the editor marks them protected and offers no
+  // limit controls. The badge itself comes from the native whitelist at
+  // launch — these entries just give the apps a face in the catalog.
+  {
+    name: 'Settings',
+    packageName: 'com.android.settings',
+    category: 'System',
+    color: '#6b7a8d',
+    mark: 'St',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Phone',
+    packageName: 'com.android.dialer',
+    category: 'System',
+    color: '#2f9e6e',
+    mark: 'Ph',
+    defaultLimit: 60,
+  },
+  {
+    name: 'Clock',
+    packageName: 'com.sec.android.app.clockpackage',
+    category: 'System',
+    color: '#3d7bd9',
+    mark: 'Cl',
+    defaultLimit: 60,
+  },
 ]
 
 const DEFAULT_APP_LIMITS: Record<string, number | null> = Object.fromEntries(
@@ -982,7 +1152,7 @@ function formatLimitDuration(minutes: number | null) {
   return `${hours}h ${mins}m`
 }
 
-function UsageContent({ darkMode }: { darkMode: boolean }) {
+function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: Whitelist }) {
   const [isUsageExpanded, setIsUsageExpanded] = useState(false)
   const [limitsModalOpen, setLimitsModalOpen] = useState(false)
   const [limitSearchQuery, setLimitSearchQuery] = useState('')
@@ -1235,6 +1405,9 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
             <>
               <div className="usage-list">
                 {liveRows.map((app, index) => {
+                  const catalogApp = INSTALLED_APPS.find((a) => a.name === app.name)
+                  const protectedApp =
+                    catalogApp !== undefined && isWhitelisted(catalogApp.packageName, whitelist)
                   const limit =
                     appLimits[app.name] === undefined
                       ? (DEFAULT_APP_LIMITS[app.name] ?? 60)
@@ -1268,6 +1441,11 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                               {app.time} used · {limit === null ? 'No limit' : `${limit}m limit`}
                             </small>
                             {exceeded && <span className="warning-label">Limit exceeded</span>}
+                            {protectedApp && (
+                              <span className="protected-label">
+                                <Icon name="shield" size={9} /> Protected
+                              </span>
+                            )}
                           </span>
                           <span className="app-track">
                             <span
@@ -1376,122 +1554,150 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                             {selectedLimitApp.category}
                           </span>
                         </div>
-                        <div className="text-right">
-                          <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
-                            Daily limit
+                        {isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
+                          <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/70 bg-[var(--ice)] px-2.5 py-1 font-[Manrope] text-xs font-extrabold text-[var(--blue-dark)]">
+                            <Icon name="shield" size={13} />
+                            Protected
                           </span>
-                          <strong
-                            className={`font-[Manrope] text-xl font-extrabold ${
-                              isLimited ? 'text-[var(--blue-dark)]' : 'text-[var(--muted)]'
-                            }`}
-                          >
-                            {formatLimitDuration(limit)}
-                          </strong>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-1.5">
-                        <button
-                          aria-pressed={isLimited}
-                          className={`rounded-xl py-2 font-[Manrope] text-xs font-bold transition ${
-                            isLimited
-                              ? 'bg-[var(--card)] text-[var(--ink)] shadow-sm'
-                              : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                          }`}
-                          onClick={() => {
-                            if (!isLimited) {
-                              updateAppLimit(
-                                selectedLimitApp.name,
-                                selectedLimitApp.defaultLimit ?? 60,
-                              )
-                            }
-                          }}
-                          type="button"
-                        >
-                          Daily limit
-                        </button>
-                        <button
-                          aria-pressed={!isLimited}
-                          className={`rounded-xl py-2 font-[Manrope] text-xs font-bold transition ${
-                            !isLimited
-                              ? 'bg-[var(--card)] text-[var(--ink)] shadow-sm'
-                              : 'text-[var(--muted)] hover:text-[var(--ink)]'
-                          }`}
-                          onClick={() => updateAppLimit(selectedLimitApp.name, null)}
-                          type="button"
-                        >
-                          No limit
-                        </button>
-                      </div>
-
-                      {isLimited ? (
-                        <div className="grid gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-4">
-                          <div className="flex items-center gap-2.5">
-                            <button
-                              aria-label={`Decrease ${selectedLimitApp.name} daily limit by 15 minutes`}
-                              className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-[var(--card)] font-[Manrope] text-sm font-extrabold text-[var(--ink)] transition hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
-                              disabled={limit <= MIN_APP_LIMIT_MINUTES}
-                              onClick={() => updateAppLimit(selectedLimitApp.name, limit - 15)}
-                              type="button"
-                            >
-                              −
-                            </button>
-                            <input
-                              aria-label={`${selectedLimitApp.name} daily limit slider`}
-                              className="h-2 min-w-0 flex-1 cursor-pointer accent-cyan-600"
-                              max={MAX_APP_LIMIT_MINUTES}
-                              min={MIN_APP_LIMIT_MINUTES}
-                              onChange={(event) =>
-                                updateAppLimit(selectedLimitApp.name, Number(event.target.value))
-                              }
-                              step={5}
-                              type="range"
-                              value={limit}
-                            />
-                            <button
-                              aria-label={`Increase ${selectedLimitApp.name} daily limit by 15 minutes`}
-                              className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-[var(--card)] font-[Manrope] text-sm font-extrabold text-[var(--ink)] transition hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
-                              disabled={limit >= MAX_APP_LIMIT_MINUTES}
-                              onClick={() => updateAppLimit(selectedLimitApp.name, limit + 15)}
-                              type="button"
-                            >
-                              +
-                            </button>
-                          </div>
-
-                          <div className="flex items-center justify-between gap-3">
-                            <span className="text-[11px] font-medium text-[var(--muted)]">
-                              Range: {MIN_APP_LIMIT_MINUTES}m –{' '}
-                              {formatLimitDuration(MAX_APP_LIMIT_MINUTES)}
+                        ) : (
+                          <div className="text-right">
+                            <span className="block text-[10px] font-semibold uppercase tracking-wider text-[var(--muted)]">
+                              Daily limit
                             </span>
-                            <label className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-1.5 text-xs font-bold text-[var(--ink)]">
-                              <input
-                                aria-label={`${selectedLimitApp.name} daily limit in minutes`}
-                                className="w-12 bg-transparent text-right font-[Manrope] text-sm font-extrabold outline-none"
-                                inputMode="numeric"
-                                max={MAX_APP_LIMIT_MINUTES}
-                                min={MIN_APP_LIMIT_MINUTES}
-                                onChange={(event) => {
-                                  const parsed = Number.parseInt(event.target.value, 10)
-                                  if (!Number.isNaN(parsed)) {
-                                    updateAppLimit(selectedLimitApp.name, parsed)
-                                  }
-                                }}
-                                type="number"
-                                value={limit}
-                              />
-                              <span className="text-[11px] font-semibold text-[var(--muted)]">
-                                min
-                              </span>
-                            </label>
+                            <strong
+                              className={`font-[Manrope] text-xl font-extrabold ${
+                                isLimited ? 'text-[var(--blue-dark)]' : 'text-[var(--muted)]'
+                              }`}
+                            >
+                              {formatLimitDuration(limit)}
+                            </strong>
                           </div>
-                        </div>
-                      ) : (
-                        <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--ice)] px-4 py-5 text-center">
-                          <p className="text-xs font-semibold text-[var(--muted)]">
-                            {selectedLimitApp.name} has no daily limit right now.
+                        )}
+                      </div>
+
+                      {isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
+                        <div className="grid gap-2 rounded-2xl border border-dashed border-cyan-400/70 bg-[var(--ice)] px-4 py-6 text-center">
+                          <span className="mx-auto grid size-12 shrink-0 place-items-center rounded-2xl bg-cyan-500/15 text-[var(--blue-dark)]">
+                            <Icon name="shield" size={24} />
+                          </span>
+                          <p className="font-[Manrope] text-base font-extrabold text-[var(--ink)]">
+                            Protected by Glacier
+                          </p>
+                          <p className="mx-auto max-w-sm text-xs font-medium leading-5 text-[var(--muted)]">
+                            {selectedLimitApp.name} (<code>{selectedLimitApp.packageName}</code>) is
+                            on Glacier’s never-pause whitelist, so the watcher skips it. No daily
+                            limit or pause can apply to it.
                           </p>
                         </div>
+                      ) : (
+                        <>
+                          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-1.5">
+                            <button
+                              aria-pressed={isLimited}
+                              className={`rounded-xl py-2 font-[Manrope] text-xs font-bold transition ${
+                                isLimited
+                                  ? 'bg-[var(--card)] text-[var(--ink)] shadow-sm'
+                                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                              }`}
+                              onClick={() => {
+                                if (!isLimited) {
+                                  updateAppLimit(
+                                    selectedLimitApp.name,
+                                    selectedLimitApp.defaultLimit ?? 60,
+                                  )
+                                }
+                              }}
+                              type="button"
+                            >
+                              Daily limit
+                            </button>
+                            <button
+                              aria-pressed={!isLimited}
+                              className={`rounded-xl py-2 font-[Manrope] text-xs font-bold transition ${
+                                !isLimited
+                                  ? 'bg-[var(--card)] text-[var(--ink)] shadow-sm'
+                                  : 'text-[var(--muted)] hover:text-[var(--ink)]'
+                              }`}
+                              onClick={() => updateAppLimit(selectedLimitApp.name, null)}
+                              type="button"
+                            >
+                              No limit
+                            </button>
+                          </div>
+
+                          {isLimited ? (
+                            <div className="grid gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-4">
+                              <div className="flex items-center gap-2.5">
+                                <button
+                                  aria-label={`Decrease ${selectedLimitApp.name} daily limit by 15 minutes`}
+                                  className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-[var(--card)] font-[Manrope] text-sm font-extrabold text-[var(--ink)] transition hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                                  disabled={limit <= MIN_APP_LIMIT_MINUTES}
+                                  onClick={() => updateAppLimit(selectedLimitApp.name, limit - 15)}
+                                  type="button"
+                                >
+                                  −
+                                </button>
+                                <input
+                                  aria-label={`${selectedLimitApp.name} daily limit slider`}
+                                  className="h-2 min-w-0 flex-1 cursor-pointer accent-cyan-600"
+                                  max={MAX_APP_LIMIT_MINUTES}
+                                  min={MIN_APP_LIMIT_MINUTES}
+                                  onChange={(event) =>
+                                    updateAppLimit(
+                                      selectedLimitApp.name,
+                                      Number(event.target.value),
+                                    )
+                                  }
+                                  step={5}
+                                  type="range"
+                                  value={limit}
+                                />
+                                <button
+                                  aria-label={`Increase ${selectedLimitApp.name} daily limit by 15 minutes`}
+                                  className="grid size-9 shrink-0 place-items-center rounded-xl border border-[var(--line)] bg-[var(--card)] font-[Manrope] text-sm font-extrabold text-[var(--ink)] transition hover:border-cyan-400 disabled:cursor-not-allowed disabled:opacity-40"
+                                  disabled={limit >= MAX_APP_LIMIT_MINUTES}
+                                  onClick={() => updateAppLimit(selectedLimitApp.name, limit + 15)}
+                                  type="button"
+                                >
+                                  +
+                                </button>
+                              </div>
+
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-[11px] font-medium text-[var(--muted)]">
+                                  Range: {MIN_APP_LIMIT_MINUTES}m –{' '}
+                                  {formatLimitDuration(MAX_APP_LIMIT_MINUTES)}
+                                </span>
+                                <label className="flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-1.5 text-xs font-bold text-[var(--ink)]">
+                                  <input
+                                    aria-label={`${selectedLimitApp.name} daily limit in minutes`}
+                                    className="w-12 bg-transparent text-right font-[Manrope] text-sm font-extrabold outline-none"
+                                    inputMode="numeric"
+                                    max={MAX_APP_LIMIT_MINUTES}
+                                    min={MIN_APP_LIMIT_MINUTES}
+                                    onChange={(event) => {
+                                      const parsed = Number.parseInt(event.target.value, 10)
+                                      if (!Number.isNaN(parsed)) {
+                                        updateAppLimit(selectedLimitApp.name, parsed)
+                                      }
+                                    }}
+                                    type="number"
+                                    value={limit}
+                                  />
+                                  <span className="text-[11px] font-semibold text-[var(--muted)]">
+                                    min
+                                  </span>
+                                </label>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--ice)] px-4 py-5 text-center">
+                              <p className="text-xs font-semibold text-[var(--muted)]">
+                                {selectedLimitApp.name} has no daily limit right now.
+                              </p>
+                            </div>
+                          )}
+                        </>
                       )}
                     </div>
                   )
@@ -1522,7 +1728,7 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                     </div>
                     <p className="mt-2 text-[10px] font-semibold text-[var(--muted)]">
                       Showing {filteredApps.length} of {INSTALLED_APPS.length} apps · Tap an app to
-                      edit
+                      edit or view
                     </p>
                   </div>
 
@@ -1565,13 +1771,20 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
                                 {app.category}
                               </span>
                             </div>
-                            <span
-                              className={`rounded-lg bg-[var(--card)] px-2.5 py-1 font-[Manrope] text-[11px] font-extrabold ${
-                                limit === null ? 'text-[var(--muted)]' : 'text-[var(--blue-dark)]'
-                              }`}
-                            >
-                              {formatLimitDuration(limit)}
-                            </span>
+                            {isWhitelisted(app.packageName, whitelist) ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-cyan-300/70 bg-[var(--ice)] px-2.5 py-1 font-[Manrope] text-[11px] font-extrabold text-[var(--blue-dark)]">
+                                <Icon name="shield" size={12} />
+                                Protected
+                              </span>
+                            ) : (
+                              <span
+                                className={`rounded-lg bg-[var(--card)] px-2.5 py-1 font-[Manrope] text-[11px] font-extrabold ${
+                                  limit === null ? 'text-[var(--muted)]' : 'text-[var(--blue-dark)]'
+                                }`}
+                              >
+                                {formatLimitDuration(limit)}
+                              </span>
+                            )}
                             <span className="text-[var(--muted)]">
                               <Icon name="chevron" size={16} />
                             </span>
@@ -1585,15 +1798,19 @@ function UsageContent({ darkMode }: { darkMode: boolean }) {
 
               <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] px-6 py-4">
                 {selectedLimitApp ? (
-                  <button
-                    className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2 font-[Manrope] text-xs font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
-                    onClick={() =>
-                      updateAppLimit(selectedLimitApp.name, selectedLimitApp.defaultLimit)
-                    }
-                    type="button"
-                  >
-                    Reset to {formatLimitDuration(selectedLimitApp.defaultLimit)}
-                  </button>
+                  isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
+                    <span />
+                  ) : (
+                    <button
+                      className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2 font-[Manrope] text-xs font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
+                      onClick={() =>
+                        updateAppLimit(selectedLimitApp.name, selectedLimitApp.defaultLimit)
+                      }
+                      type="button"
+                    >
+                      Reset to {formatLimitDuration(selectedLimitApp.defaultLimit)}
+                    </button>
+                  )
                 ) : (
                   <button
                     className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2 font-[Manrope] text-xs font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
@@ -1665,6 +1882,7 @@ export default function App({
   const [pausedApps, setPausedApps] = useState<Set<string>>(
     () => new Set(['Instagram', 'TikTok', 'Discord']),
   )
+  const [whitelist, setWhitelist] = useState<Whitelist>(EMPTY_WHITELIST)
 
   useEffect(() => {
     let cancelled = false
@@ -1710,6 +1928,19 @@ export default function App({
     return () => {
       cancelled = true
       window.clearInterval(interval)
+    }
+  }, [])
+
+  // Hydrate the never-pause whitelist from the native watcher on launch so
+  // the limit editor can mark protected apps. On web (no watcher) the plugin
+  // returns an empty list and nothing is marked.
+  useEffect(() => {
+    let cancelled = false
+    void getWhitelist().then(({ packages }) => {
+      if (!cancelled) setWhitelist(toWhitelist(packages))
+    })
+    return () => {
+      cancelled = true
     }
   }, [])
 
@@ -1997,7 +2228,7 @@ export default function App({
 
             <WeeklyLeaderboard data={{ ...socialData, currentUser: { ...currentUser, pengies } }} />
 
-            <UsageContent darkMode={darkMode} />
+            <UsageContent darkMode={darkMode} whitelist={whitelist} />
           </>
         )}
       </section>

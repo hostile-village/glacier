@@ -3,6 +3,7 @@ package com.example.hcigroupproject.glacier
 import android.app.AppOpsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
+import android.content.Intent
 import android.os.Build
 import android.os.Process
 import com.getcapacitor.JSArray
@@ -96,6 +97,27 @@ class GlacierPlugin : Plugin() {
             arr.put(entry)
         }
         result.put("apps", arr)
+        call.resolve(result)
+    }
+
+    /**
+     * The never-pause whitelist the watcher enforces: UNBLOCKABLE_PACKAGES
+     * plus the resolved launcher (the exact gate checked before every
+     * "display over other apps" overlay in showOverlay). The web app hydrates
+     * from this on launch so the limit editor can mark protected apps.
+     */
+    @PluginMethod
+    fun getWhitelist(call: PluginCall) {
+        val packages = LinkedHashSet(AppWatcherService.UNBLOCKABLE_PACKAGES)
+        val launcher = Intent(Intent.ACTION_MAIN)
+            .addCategory(Intent.CATEGORY_HOME)
+            .resolveActivity(context.packageManager)
+            ?.packageName
+        if (launcher != null) packages.add(launcher)
+        val arr = JSArray()
+        packages.forEach { arr.put(it) }
+        val result = JSObject()
+        result.put("packages", arr)
         call.resolve(result)
     }
 

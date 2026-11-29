@@ -1540,6 +1540,19 @@ body.glacier-maximized .bottom-nav {
   letter-spacing: 0.03em;
   text-transform: uppercase;
 }
+.protected-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  color: #0e7490;
+  background: #dff4f9;
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
 .limit-exceeded .usage-percentage {
   color: #d94f4f !important;
 }
@@ -2617,6 +2630,10 @@ body.glacier-maximized .bottom-nav {
 .dark-mode .warning-label {
   color: #ffc2c7;
   background: #58303f;
+}
+.dark-mode .protected-label {
+  color: #a5e3f2;
+  background: #1d4356;
 }
 .dark-mode .usage-report {
   color: var(--ink);
