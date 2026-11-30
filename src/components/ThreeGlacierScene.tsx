@@ -111,115 +111,389 @@ function getSkyTheme(): SkyTheme {
   }
 }
 
+type PenguinOutfit =
+  | 'vest_beanie'
+  | 'shades_band'
+  | 'scarf'
+  | 'backpack'
+  | 'earmuffs'
+  | 'bowtie'
+  | 'beanie_scarf'
+
+type PenguinPreset = {
+  scale: number
+  muscular: number
+  backColor: number
+  bellyColor: number
+  outfit: PenguinOutfit
+  vestColor?: number
+  hatColor?: number
+  bandColor?: number
+  scarfColor?: number
+  packColor?: number
+  muffColor?: number
+  tieColor?: number
+}
+
+const PENGUIN_PRESETS: PenguinPreset[] = [
+  {
+    scale: 0.275,
+    muscular: 1.28,
+    backColor: 0x1f2328,
+    bellyColor: 0xf3ede2,
+    outfit: 'vest_beanie',
+    vestColor: 0xc23535,
+    hatColor: 0x264478,
+  },
+  {
+    scale: 0.255,
+    muscular: 1.36,
+    backColor: 0x1f2328,
+    bellyColor: 0xf3ede2,
+    outfit: 'shades_band',
+    bandColor: 0xd13838,
+  },
+  {
+    scale: 0.185,
+    muscular: 1.02,
+    backColor: 0x7b8691,
+    bellyColor: 0xeef2f5,
+    outfit: 'scarf',
+    scarfColor: 0xd63b3b,
+  },
+  {
+    scale: 0.235,
+    muscular: 1.06,
+    backColor: 0x1f2328,
+    bellyColor: 0xf3ede2,
+    outfit: 'backpack',
+    packColor: 0x9e7144,
+  },
+  {
+    scale: 0.245,
+    muscular: 1.12,
+    backColor: 0x1f2328,
+    bellyColor: 0xf3ede2,
+    outfit: 'earmuffs',
+    muffColor: 0x4e88c7,
+  },
+  {
+    scale: 0.26,
+    muscular: 1.3,
+    backColor: 0x1f2328,
+    bellyColor: 0xf3ede2,
+    outfit: 'bowtie',
+    tieColor: 0xe6a117,
+  },
+  {
+    scale: 0.21,
+    muscular: 1.04,
+    backColor: 0x1f2328,
+    bellyColor: 0xf3ede2,
+    outfit: 'beanie_scarf',
+    hatColor: 0x2f855a,
+    scarfColor: 0xf6ad55,
+  },
+]
+
+function makePenguinBodyGeometry(muscular: number, backHex: number, bellyHex: number) {
+  const rings = [
+    [0.12, 0.28, 0.29],
+    [0.32, 0.45, 0.44],
+    [0.62, 0.51 * (0.94 + 0.06 * muscular), 0.48],
+    [0.95, 0.48 * muscular, 0.44 * (0.95 + 0.05 * muscular)],
+    [1.24, 0.37 * (0.92 + 0.08 * muscular), 0.35],
+    [1.44, 0.34, 0.34],
+    [1.62, 0.28, 0.29],
+    [1.74, 0.16, 0.17],
+  ]
+  const segments = 12
+  const positions: number[] = []
+  const colors: number[] = []
+  const back = new THREE.Color(backHex)
+  const cream = new THREE.Color(bellyHex)
+
+  const ringVertices = rings.map(([y, radiusX, radiusZ], ringIndex) =>
+    Array.from({ length: segments }, (_, segmentIndex) => {
+      const angle = (segmentIndex / segments) * Math.PI * 2
+      const zShift = ringIndex >= 5 ? 0.03 : 0
+      return [Math.sin(angle) * radiusX, y, Math.cos(angle) * radiusZ + zShift] as [
+        number,
+        number,
+        number,
+      ]
+    }),
+  )
+
+  const addTriangle = (
+    first: [number, number, number],
+    second: [number, number, number],
+    third: [number, number, number],
+    color: THREE.Color,
+  ) => {
+    positions.push(...first, ...second, ...third)
+    for (let vertex = 0; vertex < 3; vertex += 1) colors.push(color.r, color.g, color.b)
+  }
+
+  const isCreamPanel = (ringIndex: number, segmentIndex: number) => {
+    const firstAngle = (segmentIndex / segments) * Math.PI * 2
+    const secondAngle = ((segmentIndex + 1) / segments) * Math.PI * 2
+    const front = (Math.cos(firstAngle) + Math.cos(secondAngle)) * 0.5
+    if (ringIndex <= 2) return front > 0.18
+    if (ringIndex === 3) return front > 0.3
+    if (ringIndex === 4) return front > 0.42
+    if (ringIndex === 5) return front > 0.46
+    return false
+  }
+
+  for (let ringIndex = 0; ringIndex < rings.length - 1; ringIndex += 1) {
+    for (let segmentIndex = 0; segmentIndex < segments; segmentIndex += 1) {
+      const next = (segmentIndex + 1) % segments
+      const color = isCreamPanel(ringIndex, segmentIndex) ? cream : back
+      addTriangle(
+        ringVertices[ringIndex][segmentIndex],
+        ringVertices[ringIndex][next],
+        ringVertices[ringIndex + 1][next],
+        color,
+      )
+      addTriangle(
+        ringVertices[ringIndex][segmentIndex],
+        ringVertices[ringIndex + 1][next],
+        ringVertices[ringIndex + 1][segmentIndex],
+        color,
+      )
+    }
+  }
+
+  const bottomCenter: [number, number, number] = [0, rings[0][0] - 0.02, 0]
+  const topCenter: [number, number, number] = [0, rings.at(-1)![0] + 0.04, 0.03]
+  for (let segmentIndex = 0; segmentIndex < segments; segmentIndex += 1) {
+    const next = (segmentIndex + 1) % segments
+    addTriangle(bottomCenter, ringVertices[0][next], ringVertices[0][segmentIndex], back)
+    addTriangle(
+      topCenter,
+      ringVertices[ringVertices.length - 1][segmentIndex],
+      ringVertices[ringVertices.length - 1][next],
+      back,
+    )
+  }
+
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3))
+  geometry.computeVertexNormals()
+  return geometry
+}
+
 function makePenguin(index: number) {
+  const preset = PENGUIN_PRESETS[index % PENGUIN_PRESETS.length]
   const root = new THREE.Group()
   const body = new THREE.Group()
   root.add(body)
 
-  const black = new THREE.MeshStandardMaterial({
-    color: 0x20262b,
-    roughness: 0.76,
-    flatShading: true,
-  })
-  const cream = new THREE.MeshStandardMaterial({
-    color: 0xf4f0e8,
-    roughness: 0.8,
+  const back = new THREE.MeshStandardMaterial({
+    color: preset.backColor,
+    roughness: 0.72,
     flatShading: true,
   })
   const orange = new THREE.MeshStandardMaterial({
     color: 0xf2761b,
-    roughness: 0.58,
+    roughness: 0.52,
     flatShading: true,
   })
-  const accentColors = [0xc93b3b, 0x315d94, 0x2f946d, 0xe0a329, 0x8b64c5]
-  const accent = new THREE.MeshStandardMaterial({
-    color: accentColors[index % accentColors.length],
+  const eyeMaterial = new THREE.MeshStandardMaterial({
+    color: 0x101214,
+    roughness: 0.25,
+    flatShading: true,
+  })
+  const vertexMaterial = new THREE.MeshStandardMaterial({
+    vertexColors: true,
     roughness: 0.72,
     flatShading: true,
   })
 
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.48, 10, 7), black)
-  torso.scale.set(0.84, 1.15, 0.78)
-  torso.position.y = 0.74
-  torso.castShadow = true
-  body.add(torso)
+  const bodyMesh = new THREE.Mesh(
+    makePenguinBodyGeometry(preset.muscular, preset.backColor, preset.bellyColor),
+    vertexMaterial,
+  )
+  bodyMesh.castShadow = true
+  bodyMesh.receiveShadow = true
+  body.add(bodyMesh)
 
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(0.34, 9, 6), cream)
-  belly.scale.set(0.8, 1.05, 0.35)
-  belly.position.set(0, 0.67, 0.34)
-  body.add(belly)
+  const tail = new THREE.Mesh(new THREE.ConeGeometry(0.13, 0.34, 4), back)
+  tail.rotation.x = -Math.PI * 0.42
+  tail.position.set(0, 0.23, -0.45)
+  tail.castShadow = true
+  body.add(tail)
 
-  const face = new THREE.Mesh(new THREE.SphereGeometry(0.29, 9, 6), cream)
-  face.scale.set(1, 0.72, 0.28)
-  face.position.set(0, 1.15, 0.34)
-  body.add(face)
-
-  const eyeMaterial = new THREE.MeshStandardMaterial({ color: 0x101214, roughness: 0.3 })
-  const eyeGeometry = new THREE.SphereGeometry(0.035, 6, 4)
-  for (const x of [-0.11, 0.11]) {
-    const eye = new THREE.Mesh(eyeGeometry, eyeMaterial)
-    eye.position.set(x, 1.19, 0.58)
-    body.add(eye)
-  }
-
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.09, 0.24, 4), orange)
-  beak.rotation.x = Math.PI / 2
-  beak.rotation.z = Math.PI / 4
-  beak.position.set(0, 1.09, 0.62)
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.25, 4), orange)
+  beak.rotation.x = Math.PI * 0.56
+  beak.rotation.z = Math.PI * 0.25
+  beak.position.set(0, 1.44, 0.41)
+  beak.castShadow = true
   body.add(beak)
 
-  const wingGeometry = new THREE.ConeGeometry(0.1, 0.66, 5)
+  const eyeGeometry = new THREE.CylinderGeometry(0.038, 0.038, 0.04, 6)
+  eyeGeometry.rotateX(Math.PI * 0.5)
+  const leftEye = new THREE.Mesh(eyeGeometry, eyeMaterial)
+  leftEye.position.set(-0.135, 1.52, 0.33)
+  leftEye.rotation.y = -0.32
+  const rightEye = new THREE.Mesh(eyeGeometry, eyeMaterial)
+  rightEye.position.set(0.135, 1.52, 0.33)
+  rightEye.rotation.y = 0.32
+  body.add(leftEye, rightEye)
+
+  const wingGeometry = new THREE.ConeGeometry(0.115 * (0.9 + 0.25 * preset.muscular), 0.78, 4)
+  wingGeometry.scale(0.58, 1, 1.38)
+  wingGeometry.rotateX(Math.PI)
   const leftWing = new THREE.Group()
-  const leftWingMesh = new THREE.Mesh(wingGeometry, black)
-  leftWingMesh.position.y = -0.28
+  leftWing.position.set(-0.43 * preset.muscular, 1.12, -0.01)
+  const leftWingMesh = new THREE.Mesh(wingGeometry, back)
+  leftWingMesh.position.set(-0.05, -0.34, -0.02)
   leftWingMesh.rotation.z = 0.18
+  leftWingMesh.castShadow = true
   leftWing.add(leftWingMesh)
-  leftWing.position.set(-0.39, 0.96, 0)
   body.add(leftWing)
 
   const rightWing = new THREE.Group()
-  const rightWingMesh = new THREE.Mesh(wingGeometry, black)
-  rightWingMesh.position.y = -0.28
+  rightWing.position.set(0.43 * preset.muscular, 1.12, -0.01)
+  const rightWingMesh = new THREE.Mesh(wingGeometry, back)
+  rightWingMesh.position.set(0.05, -0.34, -0.02)
   rightWingMesh.rotation.z = -0.18
+  rightWingMesh.castShadow = true
   rightWing.add(rightWingMesh)
-  rightWing.position.set(0.39, 0.96, 0)
   body.add(rightWing)
 
-  const footGeometry = new THREE.CylinderGeometry(0.09, 0.15, 0.06, 4)
-  const leftFoot = new THREE.Group()
-  const leftFootMesh = new THREE.Mesh(footGeometry, orange)
-  leftFootMesh.scale.z = 1.5
-  leftFoot.add(leftFootMesh)
-  leftFoot.position.set(-0.17, 0.12, 0.12)
-  root.add(leftFoot)
+  const footGeometry = new THREE.CylinderGeometry(0.1, 0.18, 0.06, 3)
+  footGeometry.scale(1.15, 1, 1.25)
+  const ankleGeometry = new THREE.CylinderGeometry(0.055, 0.065, 0.13, 5)
+  const makeFoot = (x: number) => {
+    const pivot = new THREE.Group()
+    pivot.position.set(x, 0.15, 0.04)
+    const ankle = new THREE.Mesh(ankleGeometry, orange)
+    ankle.position.set(0, -0.06, 0)
+    const foot = new THREE.Mesh(footGeometry, orange)
+    foot.position.set(0, -0.12, 0.11)
+    foot.castShadow = true
+    pivot.add(ankle, foot)
+    root.add(pivot)
+    return pivot
+  }
+  const leftFoot = makeFoot(-0.18)
+  const rightFoot = makeFoot(0.18)
 
-  const rightFoot = new THREE.Group()
-  const rightFootMesh = leftFootMesh.clone()
-  rightFoot.add(rightFootMesh)
-  rightFoot.position.set(0.17, 0.12, 0.12)
-  root.add(rightFoot)
+  const material = (color: number) =>
+    new THREE.MeshStandardMaterial({ color, roughness: 0.8, flatShading: true })
 
-  if (index % 3 === 0) {
-    const scarf = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.055, 5, 10), accent)
-    scarf.rotation.x = Math.PI / 2
-    scarf.position.y = 1
-    body.add(scarf)
-  } else if (index % 3 === 1) {
-    const hat = new THREE.Mesh(new THREE.DodecahedronGeometry(0.27, 0), accent)
-    hat.scale.y = 0.65
-    hat.position.y = 1.44
-    body.add(hat)
+  if (preset.outfit === 'vest_beanie') {
+    const vest = material(preset.vestColor!)
+    const vestBack = new THREE.Mesh(
+      new THREE.CylinderGeometry(
+        0.4 * preset.muscular,
+        0.48 * preset.muscular,
+        0.62,
+        10,
+        1,
+        false,
+        Math.PI * 0.35,
+        Math.PI * 1.3,
+      ),
+      vest,
+    )
+    vestBack.position.set(0, 0.88, -0.01)
+    vestBack.scale.set(1.05, 1, 0.98)
+    body.add(vestBack)
+    for (let row = 0; row < 3; row += 1) {
+      const y = 0.68 + row * 0.19
+      const leftPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22 * preset.muscular, 0.15, 0.24),
+        vest,
+      )
+      leftPanel.position.set(-0.24 * preset.muscular, y, 0.28)
+      leftPanel.rotation.y = 0.28
+      const rightPanel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22 * preset.muscular, 0.15, 0.24),
+        vest,
+      )
+      rightPanel.position.set(0.24 * preset.muscular, y, 0.28)
+      rightPanel.rotation.y = -0.28
+      body.add(leftPanel, rightPanel)
+    }
+    const hat = material(preset.hatColor!)
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.31, 0.1, 10), hat)
+    brim.position.set(0, 1.66, 0.03)
+    const crown = new THREE.Mesh(new THREE.DodecahedronGeometry(0.27, 0), hat)
+    crown.position.set(0, 1.76, 0.03)
+    crown.scale.set(1.04, 0.78, 1.04)
+    body.add(brim, crown)
+  } else if (preset.outfit === 'shades_band') {
+    const shades = new THREE.MeshStandardMaterial({
+      color: 0x16191e,
+      roughness: 0.18,
+      metalness: 0.55,
+      flatShading: true,
+    })
+    const lensGeometry = new THREE.BoxGeometry(0.14, 0.08, 0.05)
+    const leftLens = new THREE.Mesh(lensGeometry, shades)
+    leftLens.position.set(-0.13, 1.52, 0.36)
+    leftLens.rotation.y = -0.25
+    const rightLens = new THREE.Mesh(lensGeometry, shades)
+    rightLens.position.set(0.13, 1.52, 0.36)
+    rightLens.rotation.y = 0.25
+    const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.03, 0.04), shades)
+    bridge.position.set(0, 1.53, 0.38)
+    const band = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.29, 0.3, 0.07, 10),
+      material(preset.bandColor!),
+    )
+    band.position.set(0, 1.63, 0.03)
+    body.add(leftLens, rightLens, bridge, band)
+  } else if (preset.outfit === 'scarf' || preset.outfit === 'beanie_scarf') {
+    const scarf = material(preset.scarfColor!)
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.08, 5, 12), scarf)
+    ring.rotation.x = Math.PI * 0.5
+    ring.position.set(0, 1.24, 0.02)
+    const scarfTail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.32, 0.06), scarf)
+    scarfTail.position.set(0.16, 1.06, 0.38)
+    scarfTail.rotation.z = -0.18
+    body.add(ring, scarfTail)
+    if (preset.outfit === 'beanie_scarf') {
+      const beanie = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.27, 0),
+        material(preset.hatColor!),
+      )
+      beanie.position.set(0, 1.74, 0.03)
+      beanie.scale.set(1.05, 0.72, 1.05)
+      body.add(beanie)
+    }
+  } else if (preset.outfit === 'backpack') {
+    const pack = material(preset.packColor!)
+    const packMesh = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.48, 0.24), pack)
+    packMesh.position.set(0, 0.86, -0.45)
+    const flap = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.14, 0.26), material(0x6e4a28))
+    flap.position.set(0, 1.05, -0.45)
+    body.add(packMesh, flap)
+  } else if (preset.outfit === 'earmuffs') {
+    const muff = material(preset.muffColor!)
+    const leftMuff = new THREE.Mesh(new THREE.DodecahedronGeometry(0.115, 0), muff)
+    leftMuff.position.set(-0.33, 1.5, 0.03)
+    const rightMuff = leftMuff.clone()
+    rightMuff.position.x = 0.33
+    const arc = new THREE.Mesh(new THREE.TorusGeometry(0.33, 0.034, 5, 12, Math.PI), muff)
+    arc.position.set(0, 1.52, 0.03)
+    body.add(leftMuff, rightMuff, arc)
   } else {
-    const bowLeft = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 4), accent)
-    bowLeft.rotation.z = -Math.PI / 2
-    bowLeft.position.set(-0.07, 0.98, 0.48)
-    const bowRight = bowLeft.clone()
-    bowRight.rotation.z = Math.PI / 2
-    bowRight.position.x = 0.07
-    body.add(bowLeft, bowRight)
+    const tie = material(preset.tieColor!)
+    const leftTie = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.15, 4), tie)
+    leftTie.rotation.z = -Math.PI * 0.5
+    leftTie.position.set(-0.07, 1.22, 0.38)
+    const rightTie = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.15, 4), tie)
+    rightTie.rotation.z = Math.PI * 0.5
+    rightTie.position.set(0.07, 1.22, 0.38)
+    body.add(leftTie, rightTie)
   }
 
-  root.scale.setScalar(0.42)
+  root.scale.setScalar(preset.scale)
   return { root, body, leftFoot, rightFoot, leftWing, rightWing }
 }
 
@@ -401,6 +675,7 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     let glacierScale = 1
     let targetScale = 1
     const walkRadius = () => 2.05 * glacierScale
+    const snowSurfaceHeight = () => 0.15 * glacierScale + 0.005
     const pickTarget = (agent: PenguinAgent) => {
       const angle = Math.random() * Math.PI * 2
       const distance = Math.sqrt(Math.random()) * walkRadius()
@@ -410,7 +685,11 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       const rig = makePenguin(agents.length)
       const angle = Math.random() * Math.PI * 2
       const distance = 0.4 + Math.random() * 1.25
-      rig.root.position.set(Math.cos(angle) * distance, 0, Math.sin(angle) * distance)
+      rig.root.position.set(
+        Math.cos(angle) * distance,
+        snowSurfaceHeight(),
+        Math.sin(angle) * distance,
+      )
       world.add(rig.root)
       const agent: PenguinAgent = {
         ...rig,
@@ -501,6 +780,7 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       camera.lookAt(0, -0.05, 0)
 
       for (const agent of agents) {
+        agent.root.position.y = snowSurfaceHeight()
         if (agent.wait > 0) {
           agent.wait -= delta
           continue

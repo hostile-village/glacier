@@ -16,12 +16,20 @@ export type AppNotification =
       taskName: string
       createdAt: string
     }
+  | {
+      id: string
+      type: 'verification'
+      friendName: string
+      sourceApp: string
+      createdAt: string
+    }
 
 export function NotificationsPopover({
   notifications,
   darkMode,
   onClose,
   onSelectStoleNotification,
+  onSelectVerificationNotification,
   onDismissNotification,
   onClearAll,
 }: {
@@ -29,6 +37,9 @@ export function NotificationsPopover({
   darkMode: boolean
   onClose: () => void
   onSelectStoleNotification: (notification: Extract<AppNotification, { type: 'stole' }>) => void
+  onSelectVerificationNotification: (
+    notification: Extract<AppNotification, { type: 'verification' }>,
+  ) => void
   onDismissNotification: (id: string) => void
   onClearAll: () => void
 }) {
@@ -132,6 +143,59 @@ export function NotificationsPopover({
                     type="button"
                     onClick={() => onDismissNotification(item.id)}
                     aria-label={`Dismiss notification: ${item.friendName} stole ${item.penguinName}`}
+                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] opacity-50 transition-opacity hover:opacity-100"
+                  >
+                    ✕
+                  </button>
+                </li>
+              )
+            }
+
+            if (item.type === 'verification') {
+              return (
+                <li
+                  key={item.id}
+                  className={`group relative flex items-start gap-3 rounded-xl border p-3 transition-colors ${
+                    darkMode
+                      ? 'border-[#334f70] bg-[#1c2b47]/80 hover:bg-[#213553]'
+                      : 'border-[#cfeaf3] bg-[#f2fbfd] hover:bg-[#e9f8fc]'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectVerificationNotification(item)}
+                    className="flex flex-1 items-start gap-3 text-left"
+                  >
+                    <span
+                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${
+                        darkMode ? 'bg-[#244e68] text-[#9ee8f7]' : 'bg-[#d9f3f8] text-[#13738c]'
+                      }`}
+                      aria-hidden="true"
+                    >
+                      <svg
+                        width="16"
+                        height="16"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                      >
+                        <path d="M12 3 5 6v5c0 4.6 2.7 8.1 7 10 4.3-1.9 7-5.4 7-10V6l-7-3Z" />
+                        <path d="m9 12 2 2 4-4" />
+                      </svg>
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold leading-snug">Image verification requested</p>
+                      <p className="mt-1 text-[11px] font-semibold text-[var(--blue-dark)]">
+                        {item.friendName} shared from {item.sourceApp} →
+                      </p>
+                      <p className="mt-1 text-[10px] opacity-60">{item.createdAt}</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onDismissNotification(item.id)}
+                    aria-label={`Dismiss image verification request from ${item.friendName}`}
                     className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] opacity-50 transition-opacity hover:opacity-100"
                   >
                     ✕

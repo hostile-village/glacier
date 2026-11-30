@@ -317,12 +317,14 @@ export const MY_PENGUIN_COLLECTION: CollectionPenguin[] = [
   },
 ]
 
-function StaticPenguin2D({
+export function StaticPenguin2D({
   penguin,
   compact = false,
+  className,
 }: {
   penguin: CollectionPenguin
   compact?: boolean
+  className?: string
 }) {
   const palette = BODY_COLORS[penguin.bodyTone]
   const eyeOffset = penguin.facing === 'left' ? -2 : 2
@@ -331,7 +333,8 @@ function StaticPenguin2D({
     <svg
       viewBox="0 0 96 112"
       className={
-        compact ? 'h-12 w-11 shrink-0' : 'h-[clamp(48px,9.2vh,82px)] w-[clamp(42px,8vh,72px)]'
+        className ??
+        (compact ? 'h-12 w-11 shrink-0' : 'h-[clamp(48px,9.2vh,82px)] w-[clamp(42px,8vh,72px)]')
       }
       aria-hidden="true"
     >

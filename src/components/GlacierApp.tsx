@@ -1990,6 +1990,151 @@ function UsageContent({
   )
 }
 
+function ImageVerificationPopup({
+  darkMode,
+  stage,
+  onClose,
+  onChecked,
+  onResolve,
+}: {
+  darkMode: boolean
+  stage: 'request' | 'decision'
+  onClose: () => void
+  onChecked: () => void
+  onResolve: (result: 'verified' | 'incorrect') => void
+}) {
+  return createPortal(
+    <div
+      className={`fixed inset-0 z-[120] grid place-items-center bg-[#102d3b]/45 p-4 backdrop-blur-md sm:p-6 ${
+        darkMode ? 'dark-mode' : ''
+      }`}
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose()
+      }}
+      role="presentation"
+    >
+      <section
+        aria-labelledby="image-verification-title"
+        aria-modal="true"
+        className="relative w-full max-w-[460px] overflow-hidden rounded-[32px] border border-white/80 bg-[var(--card)] text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.3)]"
+        role="dialog"
+      >
+        <div className="h-2 bg-gradient-to-r from-[#50c5df] via-[#2aa6c7] to-[#167d9d]" />
+        <button
+          aria-label="Close image verification request"
+          className="absolute right-5 top-6 grid size-9 place-items-center rounded-2xl border border-[var(--line)] bg-[var(--ice)] text-lg text-[var(--muted)] transition hover:text-[var(--ink)]"
+          onClick={onClose}
+          type="button"
+        >
+          ×
+        </button>
+
+        <div className="px-6 pb-7 pt-8 sm:px-8 sm:pb-8">
+          <div className="mb-6 flex items-center gap-4">
+            <div className="grid size-14 shrink-0 place-items-center rounded-[20px] bg-[var(--ice)] text-[var(--blue-dark)] shadow-inner shadow-cyan-100">
+              <Icon name="shield" size={28} />
+            </div>
+            <div>
+              <span className="font-[Manrope] text-[11px] font-extrabold uppercase tracking-[.16em] text-[var(--blue-dark)]">
+                Friend verification
+              </span>
+              <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+                Shared by Maya Chen · Instagram
+              </p>
+            </div>
+          </div>
+
+          <h2
+            className="max-w-[360px] font-[Manrope] text-[25px] font-extrabold leading-[1.18] tracking-[-.035em] sm:text-[28px]"
+            id="image-verification-title"
+          >
+            Your Friend has shared an Image for verification, could you validate?
+          </h2>
+
+          {stage === 'request' ? (
+            <>
+              <p className="mt-4 text-sm leading-6 text-[var(--muted)]">
+                Open the app where the image was shared, review it carefully, then come back to
+                Glacier with your answer.
+              </p>
+              <div className="mt-7 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-3">
+                <div className="flex items-center gap-3">
+                  <span className="grid size-11 shrink-0 place-items-center rounded-[14px] bg-gradient-to-br from-[#7656ef] via-[#dc3c8d] to-[#f39a3c] font-[Manrope] text-sm font-extrabold text-white">
+                    IG
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <strong className="block font-[Manrope] text-sm font-extrabold">
+                      Open in Instagram
+                    </strong>
+                    <span className="text-xs text-[var(--muted)]">
+                      The source app will open in a new tab
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <div className="mt-6 grid gap-3 sm:grid-cols-[1fr_auto]">
+                <a
+                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-2xl bg-[#113f51] px-5 font-[Manrope] text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(17,63,81,.2)] transition hover:-translate-y-0.5 hover:bg-[#0d3545]"
+                  href="https://www.instagram.com/"
+                  onClick={onChecked}
+                  rel="noreferrer"
+                  target="_blank"
+                >
+                  Check now
+                  <span aria-hidden="true">↗</span>
+                </a>
+                <button
+                  className="min-h-12 rounded-2xl border border-[var(--line)] bg-white/60 px-5 font-[Manrope] text-sm font-bold text-[var(--muted)] transition hover:text-[var(--ink)]"
+                  onClick={onClose}
+                  type="button"
+                >
+                  Not now
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="mt-5 flex gap-3 rounded-2xl border border-[#ccebf3] bg-[#eefafd] p-4">
+                <span className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-full bg-white text-[var(--blue-dark)]">
+                  <Icon name="checkmark" size={16} />
+                </span>
+                <div>
+                  <strong className="font-[Manrope] text-sm font-extrabold">
+                    Ready for your decision
+                  </strong>
+                  <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+                    Did the shared image match what your friend asked you to verify?
+                  </p>
+                </div>
+              </div>
+              <div className="mt-6 grid grid-cols-2 gap-3">
+                <button
+                  className="min-h-12 rounded-2xl bg-[#168a72] px-4 font-[Manrope] text-sm font-extrabold text-white shadow-[0_10px_24px_rgba(22,138,114,.18)] transition hover:-translate-y-0.5 hover:bg-[#117660]"
+                  onClick={() => onResolve('verified')}
+                  type="button"
+                >
+                  Verified
+                </button>
+                <button
+                  className="min-h-12 rounded-2xl border border-[#f0c8c0] bg-[#fff3f0] px-4 font-[Manrope] text-sm font-extrabold text-[#b74635] transition hover:-translate-y-0.5 hover:bg-[#ffe9e4]"
+                  onClick={() => onResolve('incorrect')}
+                  type="button"
+                >
+                  Incorrect
+                </button>
+              </div>
+              <p className="mt-4 text-center text-[11px] font-medium text-[var(--muted)]">
+                This is a design preview. No response will be sent yet.
+              </p>
+            </>
+          )}
+        </div>
+      </section>
+    </div>,
+    document.body,
+  )
+}
+
 export default function App({
   socialData,
   initialDarkMode = false,
@@ -2005,7 +2150,16 @@ export default function App({
   const [icebergOpen, setIcebergOpen] = useState(false)
   const [penguins, setPenguins] = useState<CollectionPenguin[]>(MY_PENGUIN_COLLECTION)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
+  const [verificationOpen, setVerificationOpen] = useState(false)
+  const [verificationStage, setVerificationStage] = useState<'request' | 'decision'>('request')
   const [notifications, setNotifications] = useState<AppNotification[]>([
+    {
+      id: 'notif-verification-1',
+      type: 'verification',
+      friendName: 'Maya Chen',
+      sourceApp: 'Instagram',
+      createdAt: 'Just now',
+    },
     {
       id: 'notif-stole-1',
       type: 'stole',
@@ -2235,12 +2389,31 @@ export default function App({
                   setNotificationsOpen(false)
                   setIcebergOpen(true)
                 }}
+                onSelectVerificationNotification={() => {
+                  setNotificationsOpen(false)
+                  setVerificationOpen(true)
+                }}
                 onDismissNotification={handleDismissNotification}
                 onClearAll={() => setNotifications([])}
               />
             )}
           </div>
         </header>
+
+        {verificationOpen && (
+          <ImageVerificationPopup
+            darkMode={darkMode}
+            stage={verificationStage}
+            onClose={() => setVerificationOpen(false)}
+            onChecked={() => setVerificationStage('decision')}
+            onResolve={() => {
+              setVerificationOpen(false)
+              setNotifications((current) =>
+                current.filter((item) => item.id !== 'notif-verification-1'),
+              )
+            }}
+          />
+        )}
 
         <div className={activeNav === 'Focus' ? 'block' : 'hidden'}>
           <FocusPage
