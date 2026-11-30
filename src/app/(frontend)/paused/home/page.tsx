@@ -1,11 +1,11 @@
-export default function UserPhoneHomeScreen() {
+export default function YouPressedNo() {
   return (
     <main className="relative flex min-h-screen w-full items-center justify-center overflow-hidden bg-gradient-to-b from-[#0b1f2a] via-[#102c3b] to-[#0a1a24] px-6 py-12 text-white">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.18),_transparent_55%)]" />
 
       <section className="relative z-10 w-full max-w-sm rounded-[28px] border border-white/15 bg-white/10 p-8 text-center shadow-[0_24px_60px_rgba(0,0,0,0.45)] backdrop-blur-xl">
         <h1 className="font-[Manrope] text-3xl font-extrabold tracking-tight text-white">
-          User Phone Home Screen
+          You Pressed No
         </h1>
       </section>
     </main>

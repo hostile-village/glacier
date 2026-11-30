@@ -27,7 +27,22 @@ export async function setItem(key: string, value: string): Promise<void> {
   try {
     window.localStorage.setItem(key, value)
   } catch {
-    // Ignore storage access errors
+    if (key === 'glacier_penguins_v1') {
+      throw new Error('Penguin collection could not be persisted')
+    }
+    // Other storage keys keep the existing best-effort behavior.
+  }
+}
+
+export async function setItemStrict(key: string, value: string): Promise<void> {
+  if (isServer()) throw new Error('Storage is unavailable during server rendering')
+  if (Capacitor.isNativePlatform()) {
+    await Preferences.set({ key, value })
+    return
+  }
+  window.localStorage.setItem(key, value)
+  if (window.localStorage.getItem(key) !== value) {
+    throw new Error(`Storage value for "${key}" could not be persisted`)
   }
 }
 
@@ -83,6 +98,10 @@ export async function loadAppLimits(): Promise<AppLimits> {
 /** Persists the whole limits map — auto-save on every editor change. */
 export async function saveAppLimits(limits: AppLimits): Promise<void> {
   await setItem(APP_LIMITS_STORAGE_KEY, JSON.stringify(limits))
+}
+
+export async function saveAppLimitsStrict(limits: AppLimits): Promise<void> {
+  await setItemStrict(APP_LIMITS_STORAGE_KEY, JSON.stringify(limits))
 }
 
 // ---------------------------------------------------------------------

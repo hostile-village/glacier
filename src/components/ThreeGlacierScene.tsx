@@ -509,12 +509,19 @@ const LIGHT_GLACIER_THEME: SkyTheme = {
   sun: [4, 12, 5],
 }
 
-export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) {
+export function ThreeGlacierScene({
+  darkMode = false,
+  penguinCount = 0,
+}: {
+  darkMode?: boolean
+  penguinCount?: number
+}) {
   const mountRef = useRef<HTMLDivElement>(null)
   const [isMaximized, setIsMaximized] = useState(false)
   const [dragHintHidden, setDragHintHidden] = useState(false)
   const darkTheme = useRef(getSkyTheme()).current
   const theme = darkMode ? darkTheme : LIGHT_GLACIER_THEME
+  const exactPenguinCount = Math.max(0, Math.floor(penguinCount))
 
   useEffect(() => {
     const root = document.documentElement
@@ -702,7 +709,7 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       agents.push(agent)
       targetScale = 1 + Math.max(0, agents.length - 5) * 0.1
     }
-    for (let index = 0; index < 5; index += 1) spawn()
+    for (let index = 0; index < exactPenguinCount; index += 1) spawn()
 
     let yaw = 0.45
     let pitch = 0.46
@@ -826,7 +833,7 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [theme])
+  }, [theme, exactPenguinCount])
 
   useEffect(() => {
     if (!isMaximized) return

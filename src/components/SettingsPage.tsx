@@ -97,16 +97,12 @@ export function WeeklyLeaderboard({ data }: { data: SocialData }) {
 }
 
 export function SettingsPage({
-  dailyStudyHours,
   data,
-  onDailyStudyHoursChange,
   onProfileChange,
   onStudyLengthChange,
   studyLengthMinutes,
 }: {
-  dailyStudyHours: number
   data: SocialData
-  onDailyStudyHoursChange: (hours: number) => void
   onProfileChange: (updates: Partial<Pick<SocialUser, 'name' | 'username' | 'avatarColor'>>) => void
   onStudyLengthChange: (minutes: number) => void
   studyLengthMinutes: number
@@ -249,40 +245,6 @@ export function SettingsPage({
               <h3 className="mt-1 font-[Manrope] text-base font-extrabold">Focus plan</h3>
             </div>
             <div className="grid gap-3">
-              <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-2xl border border-[var(--line)] px-4 py-3">
-                <span>
-                  <strong className="block text-[11px]">Daily Study Hours</strong>
-                  <small className="mt-1 block text-[9px] text-[var(--muted)]">
-                    Your daily focus target
-                  </small>
-                </span>
-                <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--ice)]">
-                  <button
-                    aria-label="Decrease Daily Study Hours"
-                    className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                    disabled={dailyStudyHours <= 4}
-                    onClick={() => onDailyStudyHoursChange(dailyStudyHours - 1)}
-                    type="button"
-                  >
-                    ‹
-                  </button>
-                  <strong
-                    aria-label={`${dailyStudyHours} daily study hours`}
-                    className="min-w-7 text-center text-xs"
-                  >
-                    {dailyStudyHours}
-                  </strong>
-                  <button
-                    aria-label="Increase Daily Study Hours"
-                    className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                    disabled={dailyStudyHours >= 16}
-                    onClick={() => onDailyStudyHoursChange(dailyStudyHours + 1)}
-                    type="button"
-                  >
-                    ›
-                  </button>
-                </span>
-              </label>
               <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-2xl border border-[var(--line)] px-4 py-3">
                 <span>
                   <strong className="block text-[11px]">Study Length</strong>

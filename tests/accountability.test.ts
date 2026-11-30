@@ -11,6 +11,10 @@ import {
   checkLimitRequestStatus,
   createFocusPauseRequestMessage,
   parsePendingFocusPauseRequests,
+  createTaskRewardRequest,
+  parsePendingTaskRewardRequest,
+  submitTaskRewardRequest,
+  checkTaskRewardRequestStatus,
   type PendingFocusPauseRequest,
   type PendingLimitRequest,
 } from '../src/lib/app-limit-accountability'
@@ -175,6 +179,59 @@ describe('app-limit accountability', () => {
       ),
     )
     await expect(checkFocusPauseRequestStatus(request)).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('matches task reward approvals by request type, cycle, and attempt', async () => {
+    const request = createTaskRewardRequest('cycle-1', 'attempt-1')
+    expect(parsePendingTaskRewardRequest(JSON.stringify(request))).toEqual(request)
+
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await submitTaskRewardRequest(request)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000',
+      expect.objectContaining({
+        body: JSON.stringify({
+          requestType: 'task_reward',
+          cycleId: 'cycle-1',
+          attemptId: 'attempt-1',
+          completedTaskCount: 5,
+          message: request.message,
+        }),
+      }),
+    )
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            status: 'approved',
+            requestType: 'task_reward',
+            cycleId: 'cycle-1',
+            attemptId: 'attempt-1',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'approved' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            status: 'approved',
+            requestType: 'task_reward',
+            cycleId: 'cycle-1',
+            attemptId: 'attempt-2',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    )
+    await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'pending' })
   })
 
   it('returns HTTP and network status codes instead of simulating approval', async () => {

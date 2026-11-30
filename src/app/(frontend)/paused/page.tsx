@@ -12,9 +12,9 @@ const STORAGE_KEY = 'glacier_pause_seconds'
 
 /** Validates the URL-fed pause length; null when absent or malformed. */
 function parsePauseSeconds(value: string | null): number | null {
-  if (value === null) return null
-  const parsed = Number.parseInt(value, 10)
-  if (!Number.isFinite(parsed) || parsed < MIN_PAUSE_SECONDS || parsed > MAX_PAUSE_SECONDS) {
+  if (value === null || !/^\d+$/.test(value)) return null
+  const parsed = Number(value)
+  if (!Number.isSafeInteger(parsed) || parsed < MIN_PAUSE_SECONDS || parsed > MAX_PAUSE_SECONDS) {
     return null
   }
   return parsed
@@ -51,7 +51,11 @@ function PausedScreenContent() {
     // localStorage, so the countdown length must come from the URL when the
     // native watcher raised this pause (limits-plan finding 2). The storage
     // fallback only applies to dev/preview loads without URL params.
-    if (urlPauseSeconds !== null) return
+    if (urlPauseSeconds !== null) {
+      setSecondsLeft(urlPauseSeconds)
+      setTotalSeconds(urlPauseSeconds)
+      return
+    }
     let cancelled = false
     void (async () => {
       const saved = await getItem(STORAGE_KEY)

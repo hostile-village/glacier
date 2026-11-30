@@ -21,34 +21,40 @@ for changing the 3D penguin count.
 - `ThreeGlacierScene` currently creates five wandering penguins in code and
   does not accept a collection/count prop. It has rotate and maximize
   interactions; no user-facing penguin-count setting was found.
-- `IcebergFullscreen` receives the saved collection and displays it as a 2D
-  collection, with the first 20 shown on the iceberg and remaining entries
-  available in a list.
+- `IcebergFullscreen` has one render call in `GlacierApp`, opened from a
+  hardcoded penguin-theft notification. It displays the first 20 collection
+  entries and puts any remainder in a list. Removing that notification path
+  also removes the only callsite of the 2D island.
 - The existing approval client posts to `http://localhost:8000` and checks
   `/status`. There is no approval server implementation in this repository;
   the app is a static export.
 
-## Decisions selected during grilling
-
-The user was unavailable to answer the questions, so the recommended choices
-were selected as pragmatic defaults:
+## Agreed direction and defaults
 
 1. Preserve the current reward trigger: one approval/reward after all five
    task slots are complete. Focus-page completions continue to feed those
    slots.
-2. Extend the existing approval protocol with a distinct `task_reward`
-   request type. The approval service must be deployed separately; do not add
-   a backend to this static app.
-3. Use the persisted penguin collection as the only count source. The 3D
-   scene should render exactly that many models, reuse visual presets as
-   needed, and offer no count override.
-4. Keep tasks checked while approval is pending or rejected. Grant no penguin
+2. The task-reward approval service is still being implemented separately.
+   Extend the existing client protocol with a distinct `task_reward` request
+   type; do not add a backend to this static app.
+3. Remove the bird-stealing notification and the function/callback path it
+   invokes. This is slide/demo proof-of-concept, not part of the one-user
+   evaluation. Remove the `IcebergFullscreen` render call and its
+   `icebergOpen` navigation path; the 2D island then has no UI callsite.
+4. Read the persisted penguin collection through the existing
+   Preferences-backed storage helper, count its entries, and inject that count
+   into the 3D scene. The scene must render that exact count, reuse visual
+   presets as needed, and offer no manual count override.
+5. Keep tasks checked while approval is pending or rejected. Grant no penguin
    before an exact matching approval. Show the status and permit an explicit
    retry without requiring the tasks to be redone.
-5. Award at most one penguin per distinct transition from fewer than five
+6. Award at most one penguin per distinct transition from fewer than five
    completed slots to all five completed. Unchecking a slot and completing
    the set again starts a new reward cycle. A refresh or repeated status poll
    must never award twice for the same cycle.
+
+The reward-trigger and retry choices above remain defaults rather than
+explicitly confirmed product decisions. See **Open decision** below.
 
 ## Implementation plan
 
@@ -94,17 +100,32 @@ were selected as pragmatic defaults:
      storage wrapper suppresses localStorage write errors; make collection
      write failures observable without broadening unrelated storage behavior.
 
-3. **Drive the 3D population from the saved collection**
-   - Keep collection loading in `GlacierApp`, where it already uses the
-     Preferences-backed helper, and pass the current collection count to
-     `ThreeGlacierScene`. Avoid a second independent Preferences read in the
-     renderer.
+3. **Remove the bird-stealing notification and 2D island navigation**
+   - Remove the seeded `stole` notification, its notification rendering and
+     selection callback, and the `pendingTheft`/`icebergOpen` state and
+     conditional `IcebergFullscreen` render in `GlacierApp`.
+   - Remove the corresponding `stole` notification variant and callback
+     contract from `NotificationsPopover`, plus theft-only notification
+     animation/props that become unused.
+   - The existing `IcebergFullscreen` module also exports collection types,
+     default collection data, and `StaticPenguin2D` used by tests and paused
+     flows. Move those shared exports to suitable model/component modules
+     before deleting the now-unrendered island view; keep those non-friend
+     uses working. Do not remove unrelated UI unless it is part of this
+     stealing-notification path.
+
+4. **Drive the 3D population from Preferences-backed collection state**
+   - Keep the collection read in `GlacierApp` through
+     `loadPenguinCollection`; its storage key is read from
+     `@capacitor/preferences` on native and localStorage in the browser.
+     Derive `penguinCount` from the loaded collection and pass it to
+     `ThreeGlacierScene`; do not add a second storage read in the renderer.
    - In `src/components/ThreeGlacierScene.tsx`, create/remove wandering models
-     as the count changes. Reuse the current preset cycle for appearance and
-     preserve the existing movement, rotation, and maximize behavior.
+     as the injected count changes instead of looping to the hardcoded `5`.
+     Reuse the current preset cycle for appearance and preserve movement,
+     rotation, and maximize behavior.
    - Render zero penguins for an empty collection and the exact saved count
-     for larger collections. Remove any manual count editing if one is found
-     during implementation; none exists in the inspected scene/UI today.
+     for larger collections. Do not introduce a manual count editor.
    - Since the saved collection is already refreshed on native foreground,
      keep the 3D scene synchronized when that refresh or a newly approved
      reward changes its count.
@@ -117,7 +138,9 @@ were selected as pragmatic defaults:
 - Storage tests: appending a valid penguin persists through the existing
   Preferences/localStorage abstraction and collection parsing retains it.
 - UI tests: the wheel and theft outcome are gone; pending/rejected/retry and
-  approved reward copy are correct.
+  approved reward copy are correct. The seeded bird-stealing notification and
+  its navigation callback are absent, and no `IcebergFullscreen` render call
+  remains. Shared penguin data/rendering needed by paused flows still works.
 - 3D scene tests: zero, one, existing collection size, and counts beyond the
   preset list render the requested number; count updates after collection
   refresh; there is no manual count control.
@@ -129,8 +152,9 @@ were selected as pragmatic defaults:
 
 - `src/components/GlacierApp.tsx`
 - `src/components/ThreeGlacierScene.tsx`
-- `src/components/IcebergFullscreen.tsx` (only if shared collection types or
-  reward defaults need adjustment)
+- `src/components/NotificationsPopover.tsx`
+- `src/components/IcebergFullscreen.tsx` and replacement model/renderer
+  modules for any exports still used after removing its render call
 - `src/lib/penguins.ts`
 - `src/lib/storage.ts`
 - `src/lib/app-limit-accountability.ts`
@@ -138,3 +162,23 @@ were selected as pragmatic defaults:
 
 Keep the existing uppercase `PLAN.md` unchanged; this feature plan is the
 separate lowercase `plan.md`.
+
+## Open decision
+
+The plan currently assumes one reward after all five task slots are complete,
+not one reward per individual task. This preserves the current wheel trigger,
+but the original request could also mean a reward for each task. Confirm which
+behavior the evaluation should use before implementation.
+
+Two scope/flow assumptions are also recorded for the handoff:
+
+- The friends-related removal is scoped to the bird-stealing notification,
+  its navigation callback, and the 2D island callsite. Other friend or
+  verification UI is left alone unless the evaluation should exclude all of
+  those features too.
+- A rejected reward request may be retried with a new attempt ID for the same
+  completion cycle. If a rejection must be final, revise that behavior to
+  require a new completion cycle instead.
+
+The server implementation and its reachable Android URL remain an external
+dependency, not an in-repository implementation task.

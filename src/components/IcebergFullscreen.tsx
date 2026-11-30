@@ -495,45 +495,19 @@ function Seagull2D() {
   )
 }
 
-export type PendingTheft = {
-  notificationId: string
-  friendName: string
-  penguinName: string
-}
-
 export function IcebergFullscreen({
   penguins,
   darkMode,
   onClose,
-  pendingTheft = null,
-  onTheftAnimationComplete,
 }: {
   penguins: CollectionPenguin[]
   darkMode: boolean
   onClose: () => void
-  pendingTheft?: PendingTheft | null
-  onTheftAnimationComplete?: (notificationId: string) => void
 }) {
   const [overflowOpen, setOverflowOpen] = useState(false)
 
   const visiblePenguins = penguins.slice(0, MAX_ICEBERG_PENGUINS)
   const remainingPenguins = penguins.slice(MAX_ICEBERG_PENGUINS)
-
-  const targetTheftPenguin = pendingTheft
-    ? (visiblePenguins.find(
-        (penguin) => penguin.name.toLowerCase() === pendingTheft.penguinName.toLowerCase(),
-      ) ??
-      visiblePenguins[0] ??
-      null)
-    : null
-
-  useEffect(() => {
-    if (!pendingTheft || !targetTheftPenguin || !onTheftAnimationComplete) return
-    const timer = window.setTimeout(() => {
-      onTheftAnimationComplete(pendingTheft.notificationId)
-    }, 2850)
-    return () => window.clearTimeout(timer)
-  }, [pendingTheft, targetTheftPenguin, onTheftAnimationComplete])
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -679,21 +653,6 @@ export function IcebergFullscreen({
         <div className="w-[72px] sm:w-[82px]" aria-hidden="true" />
       </header>
 
-      {pendingTheft && targetTheftPenguin && (
-        <div className="relative z-20 mx-auto mt-1 flex items-center justify-center px-4">
-          <div
-            role="status"
-            className={`rounded-full border px-4 py-1.5 text-xs font-bold shadow-md ${
-              darkMode
-                ? 'border-[#7a4b6d] bg-[#2a1c3b]/95 text-[#ffd4e0]'
-                : 'border-[#ffc9be] bg-[#fff3f0]/95 text-[#b93822]'
-            }`}
-          >
-            {pendingTheft.friendName}&apos;s seagull is taking {targetTheftPenguin.name}!
-          </div>
-        </div>
-      )}
-
       {/* 2D Iceberg stepped shelves with up to 20 static penguins */}
       <div className="relative z-10 mx-auto flex flex-1 w-full max-w-5xl flex-col items-center justify-center px-3 pb-11 pt-1 sm:px-6 sm:pb-12">
         {visiblePenguins.length === 0 ? (
@@ -721,25 +680,13 @@ export function IcebergFullscreen({
                   aria-label={`Iceberg ledge ${ledgeIndex + 1}`}
                 >
                   {ledgePenguins.map((penguin) => {
-                    const isBeingStolen = targetTheftPenguin?.id === penguin.id
                     return (
                       <li
                         key={penguin.id}
                         className="relative flex flex-col items-center"
                         title={`${penguin.name} · ${penguin.role} (${penguin.daysOld}d old)`}
                       >
-                        {isBeingStolen && (
-                          <div className="animate-seagull-swoop pointer-events-none absolute -top-11 z-30">
-                            <Seagull2D />
-                          </div>
-                        )}
-                        <div
-                          className={
-                            isBeingStolen
-                              ? 'animate-penguin-abducted flex flex-col items-center'
-                              : 'flex flex-col items-center'
-                          }
-                        >
+                        <div className="flex flex-col items-center">
                           <StaticPenguin2D penguin={penguin} />
                           <span
                             className={`-mt-1 rounded-full px-2 py-0.5 text-[8.5px] font-bold leading-tight tracking-[-.01em] sm:text-[9.5px] ${

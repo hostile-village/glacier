@@ -14,6 +14,7 @@ import {
   loadPenguinCollection,
   PENGUIN_COLLECTION_STORAGE_KEY,
   removePenguinFromIsland,
+  savePenguinCollection,
 } from '../src/lib/penguins'
 
 describe('penguin collection persistence', () => {
@@ -37,5 +38,22 @@ describe('penguin collection persistence', () => {
     expect(JSON.parse(storage.get(PENGUIN_COLLECTION_STORAGE_KEY) ?? 'null')).toEqual(
       MY_PENGUIN_COLLECTION.slice(1),
     )
+  })
+
+  it('appends and reloads a server-approved penguin once', async () => {
+    storage.set(PENGUIN_COLLECTION_STORAGE_KEY, JSON.stringify(MY_PENGUIN_COLLECTION))
+    const rewardPenguin = {
+      ...MY_PENGUIN_COLLECTION[0],
+      id: 'task-reward-cycle-1',
+      name: 'Glacier 27',
+      role: 'Task Champion',
+      daysOld: 0,
+    }
+
+    await savePenguinCollection([...MY_PENGUIN_COLLECTION, rewardPenguin])
+    await expect(loadPenguinCollection(MY_PENGUIN_COLLECTION)).resolves.toEqual([
+      ...MY_PENGUIN_COLLECTION,
+      rewardPenguin,
+    ])
   })
 })

@@ -3,6 +3,7 @@ import { getItem, setItem } from './storage'
 export const APP_LIMIT_APPROVAL_BASE_URL = 'http://localhost:8000'
 export const PENDING_LIMIT_REQUESTS_STORAGE_KEY = 'glacier_pending_app_limit_requests_v1'
 export const PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY = 'glacier_pending_focus_pause_requests_v1'
+export const TASK_REWARD_REQUEST_STORAGE_KEY = 'glacier_task_reward_request_v1'
 export const NETWORK_ERROR_MESSAGE =
   'You need approval for this change. The app could not connect to the server to get permission; please contact the developers.'
 
@@ -32,6 +33,18 @@ export interface PendingFocusPauseRequest {
 }
 
 export type PendingFocusPauseRequests = Record<string, PendingFocusPauseRequest>
+
+export interface PendingTaskRewardRequest {
+  requestType: 'task_reward'
+  cycleId: string
+  attemptId: string
+  completedTaskCount: 5
+  message: string
+  submittedAt: number
+  status: 'pending' | 'rejected'
+  rewarded: boolean
+  lastStatusError: string | null
+}
 
 export interface LimitRequestStatusResult {
   status: 'pending' | 'approved' | 'rejected'
@@ -288,6 +301,145 @@ export async function checkLimitRequestStatus(
     }
   } catch {
     // A successful empty/placeholder response means the request is still pending.
+  }
+  return { status: 'pending' }
+}
+
+export function createTaskRewardRequest(
+  cycleId: string,
+  attemptId: string,
+  status: 'pending' | 'rejected' = 'pending',
+): PendingTaskRewardRequest {
+  return {
+    requestType: 'task_reward',
+    cycleId,
+    attemptId,
+    completedTaskCount: 5,
+    message: 'Reward request: all five daily tasks completed.',
+    submittedAt: Date.now(),
+    status,
+    rewarded: false,
+    lastStatusError: null,
+  }
+}
+
+export function parsePendingTaskRewardRequest(
+  raw: string | null | undefined,
+): PendingTaskRewardRequest | null {
+  if (!raw) return null
+  try {
+    const value = JSON.parse(raw) as Partial<PendingTaskRewardRequest>
+    if (
+      value.requestType !== 'task_reward' ||
+      typeof value.cycleId !== 'string' ||
+      typeof value.attemptId !== 'string' ||
+      value.completedTaskCount !== 5 ||
+      typeof value.message !== 'string' ||
+      typeof value.submittedAt !== 'number' ||
+      (value.status !== 'pending' && value.status !== 'rejected') ||
+      typeof value.rewarded !== 'boolean'
+    ) {
+      return null
+    }
+    return {
+      requestType: 'task_reward',
+      cycleId: value.cycleId,
+      attemptId: value.attemptId,
+      completedTaskCount: 5,
+      message: value.message,
+      submittedAt: value.submittedAt,
+      status: value.status,
+      rewarded: value.rewarded,
+      lastStatusError:
+        typeof value.lastStatusError === 'string' ? value.lastStatusError : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function loadPendingTaskRewardRequest(): Promise<PendingTaskRewardRequest | null> {
+  return parsePendingTaskRewardRequest(await getItem(TASK_REWARD_REQUEST_STORAGE_KEY))
+}
+
+export async function savePendingTaskRewardRequest(
+  request: PendingTaskRewardRequest | null,
+): Promise<void> {
+  await setItem(
+    TASK_REWARD_REQUEST_STORAGE_KEY,
+    request === null ? '' : JSON.stringify(request),
+  )
+}
+
+export async function submitTaskRewardRequest(request: PendingTaskRewardRequest): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        requestType: 'task_reward',
+        cycleId: request.cycleId,
+        attemptId: request.attemptId,
+        completedTaskCount: 5,
+        message: request.message,
+      }),
+    })
+  } catch {
+    throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+  }
+  if (!response.ok) {
+    const code = httpErrorCode(response)
+    throw new LimitRequestError(code, `The approval server returned ${code}.`)
+  }
+}
+
+export async function checkTaskRewardRequestStatus(
+  request: PendingTaskRewardRequest,
+): Promise<LimitRequestStatusResult> {
+  const params = new URLSearchParams({
+    requestType: 'task_reward',
+    cycleId: request.cycleId,
+    attemptId: request.attemptId,
+    completedTaskCount: '5',
+  })
+  let response: Response
+  try {
+    response = await fetch(`${APP_LIMIT_APPROVAL_BASE_URL}/status?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    return { status: 'pending', errorCode: 'NETWORK_ERROR' }
+  }
+  if (!response.ok) return { status: 'pending', errorCode: httpErrorCode(response) }
+  try {
+    const payload: unknown = await response.json()
+    if (typeof payload !== 'object' || payload === null) return { status: 'pending' }
+    const data = payload as Record<string, unknown>
+    if (
+      data.requestType !== 'task_reward' ||
+      data.cycleId !== request.cycleId ||
+      data.attemptId !== request.attemptId
+    ) {
+      return { status: 'pending' }
+    }
+    const rawStatus =
+      typeof data.status === 'string'
+        ? data.status.toLowerCase()
+        : typeof data.decision === 'string'
+          ? data.decision.toLowerCase()
+          : typeof data.approved === 'boolean'
+            ? data.approved
+              ? 'approved'
+              : 'rejected'
+            : 'pending'
+    if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
+    if (rawStatus === 'rejected' || rawStatus === 'reject' || rawStatus === 'denied') {
+      return { status: 'rejected' }
+    }
+  } catch {
+    return { status: 'pending' }
   }
   return { status: 'pending' }
 }

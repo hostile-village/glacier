@@ -1,4 +1,10 @@
-import type { CollectionPenguin } from '@/components/IcebergFullscreen'
+export type {
+  CollectionPenguin,
+  PenguinAccessory,
+  PenguinBodyTone,
+} from '../components/IcebergFullscreen'
+export { MY_PENGUIN_COLLECTION } from '../components/IcebergFullscreen'
+import type { CollectionPenguin } from '../components/IcebergFullscreen'
 import { getItem, setItem } from './storage'
 
 export const PENGUIN_COLLECTION_STORAGE_KEY = 'glacier_penguins_v1'

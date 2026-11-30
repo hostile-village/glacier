@@ -14,7 +14,6 @@ import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { SettingsPage, WeeklyLeaderboard } from './SettingsPage'
 import {
-  IcebergFullscreen,
   MY_PENGUIN_COLLECTION,
   type CollectionPenguin,
 } from './IcebergFullscreen'
@@ -29,7 +28,7 @@ import {
 } from '@/lib/local-profile'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
-import { loadPenguinCollection } from '@/lib/penguins'
+import { loadPenguinCollection, savePenguinCollection } from '@/lib/penguins'
 import {
   MAX_APP_LIMIT_MINUTES,
   MIN_APP_LIMIT_MINUTES,
@@ -53,12 +52,18 @@ import {
   loadPendingFocusPauseRequests,
   savePendingLimitRequests,
   savePendingFocusPauseRequests,
+  createTaskRewardRequest,
+  loadPendingTaskRewardRequest,
+  savePendingTaskRewardRequest,
+  submitTaskRewardRequest,
+  checkTaskRewardRequestStatus,
   submitLimitRequest,
   submitFocusPauseRequest,
   type PendingFocusPauseRequest,
   type PendingFocusPauseRequests,
   type PendingLimitRequest,
   type PendingLimitRequests,
+  type PendingTaskRewardRequest,
 } from '@/lib/app-limit-accountability'
 import { getAppCatalog, getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
 import { EMPTY_WHITELIST, isWhitelisted, toWhitelist, type Whitelist } from '@/lib/whitelist'
@@ -259,117 +264,6 @@ function Penguin() {
 const penguinSilhouettePath =
   'M70 8C45 8 31 33 32 65C17 78 8 101 16 115C22 125 32 123 41 115C41 139 47 157 57 168L47 176H67L70 166L74 176H94L84 168C95 156 101 139 100 115C109 123 119 125 125 115C133 101 124 78 108 65C109 33 95 8 70 8Z'
 const TOTAL_DAILY_TASKS = 5
-const WHEEL_SPIN_DURATION_MS = 3500
-type WheelOutcome = 'spawn' | 'steal'
-
-function RewardSpinWheel({
-  outcome,
-  targetAngle,
-  spinning,
-}: {
-  outcome: WheelOutcome
-  targetAngle: number
-  spinning: boolean
-}) {
-  const [angle, setAngle] = useState(0)
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      setAngle(targetAngle)
-    })
-    return () => window.cancelAnimationFrame(frame)
-  }, [targetAngle])
-
-  return (
-    <svg
-      aria-label={spinning ? 'Reward wheel spinning' : `Reward wheel landed on ${outcome}`}
-      className="size-32 shrink-0"
-      role="img"
-      viewBox="0 0 200 200"
-    >
-      {/* Rotating wheel group centered at (100, 108), radius 80 */}
-      <g
-        style={{
-          transform: `rotate(${angle}deg)`,
-          transformOrigin: '100px 108px',
-          transition: `transform ${WHEEL_SPIN_DURATION_MS}ms cubic-bezier(0.12, 0.8, 0.18, 1)`,
-        }}
-      >
-        {/* 2/3 Blue slice: "spawn" (120deg to 360deg clockwise from top) */}
-        <path
-          d="M 100 108 L 169.28 148 A 80 80 0 1 1 100 28 Z"
-          fill="#2589e6"
-          stroke="#ffffff"
-          strokeWidth="2.5"
-        />
-        {/* 1/3 Red slice: "steal" (0deg to 120deg clockwise from top) */}
-        <path
-          d="M 100 108 L 100 28 A 80 80 0 0 1 169.28 148 Z"
-          fill="#e24a4a"
-          stroke="#ffffff"
-          strokeWidth="2.5"
-        />
-        {/* Outer rim */}
-        <circle cx="100" cy="108" r="80" fill="none" stroke="#102d3b" strokeWidth="3.5" />
-        {/* Blue slice content: Add (+) icon + "spawn" label (midpoint 240deg) */}
-        <g transform="translate(61.9 130) rotate(240)">
-          <path
-            d="M 0 -17 V -1 M -8 -9 H 8"
-            fill="none"
-            stroke="#ffffff"
-            strokeLinecap="round"
-            strokeWidth="3.5"
-          />
-          <text
-            fill="#ffffff"
-            fontFamily="Manrope, sans-serif"
-            fontSize="13"
-            fontWeight="800"
-            textAnchor="middle"
-            x="0"
-            y="14"
-          >
-            spawn
-          </text>
-        </g>
-        {/* Red slice content: Simple beige seagull icon + "steal" label (midpoint 60deg) */}
-        <g transform="translate(138.1 86) rotate(60)">
-          {/* Simple beige seagull */}
-          <path
-            d="M -14 -4 C -9 -11 -3 -11 0 -5 C 3 -11 9 -11 14 -4 C 9 -6 5 -5 3 -2 C 5 1 4 4 0 4 C -4 4 -5 1 -3 -2 C -5 -5 -9 -6 -14 -4 Z"
-            fill="#f3e3c3"
-            stroke="#d4bc94"
-            strokeLinejoin="round"
-            strokeWidth="1.2"
-          />
-          <circle cx="0" cy="-7" r="3" fill="#f3e3c3" />
-          <path d="M 2.5 -7.5 L 6.5 -6.5 L 2.5 -5.5 Z" fill="#e89b3c" />
-          <text
-            fill="#ffffff"
-            fontFamily="Manrope, sans-serif"
-            fontSize="13"
-            fontWeight="800"
-            textAnchor="middle"
-            x="0"
-            y="17"
-          >
-            steal
-          </text>
-        </g>
-        {/* Center hub */}
-        <circle cx="100" cy="108" r="9" fill="#ffffff" stroke="#102d3b" strokeWidth="3" />
-      </g>
-      {/* Static triangular pointer at top (12 o'clock) */}
-      <polygon
-        points="89,6 111,6 100,32"
-        fill="#102d3b"
-        stroke="#ffffff"
-        strokeLinejoin="round"
-        strokeWidth="2.5"
-      />
-    </svg>
-  )
-}
 
 function TaskPenguinProgress({ completed }: { completed: number }) {
   const fillHeight = Math.min(180, Math.max(0, completed * (180 / TOTAL_DAILY_TASKS)))
@@ -409,46 +303,26 @@ function TaskPenguinProgress({ completed }: { completed: number }) {
 function TaskChecklist({
   completedTasks,
   onToggleTask,
+  rewardStatus,
+  rewardError,
+  onRetryReward,
 }: {
   completedTasks: Set<number>
   onToggleTask: (taskNumber: number) => void
+  rewardStatus: 'idle' | 'pending' | 'rejected' | 'approved' | 'error'
+  rewardError: string | null
+  onRetryReward: () => void
 }) {
   const allCompleted = completedTasks.size === TOTAL_DAILY_TASKS
-  const [spinState, setSpinState] = useState<{
-    outcome: WheelOutcome
-    targetAngle: number
-    spinning: boolean
-  } | null>(null)
-
-  useEffect(() => {
-    if (!allCompleted) {
-      setSpinState(null)
-      return
-    }
-
-    const outcome: WheelOutcome = Math.random() < 1 / 3 ? 'steal' : 'spawn'
-    // Red ("steal") spans 0..120deg locally; Blue ("spawn") spans 120..360deg locally.
-    // Pick a local angle safely away from the slice borders so the top pointer is unambiguous.
-    const localAngle = outcome === 'steal' ? 15 + Math.random() * 90 : 135 + Math.random() * 210
-    const fullSpins = (5 + Math.floor(Math.random() * 3)) * 360
-    const targetAngle = fullSpins + ((360 - localAngle) % 360)
-
-    setSpinState({ outcome, targetAngle, spinning: true })
-
-    const timer = window.setTimeout(() => {
-      setSpinState((current) => (current ? { ...current, spinning: false } : null))
-    }, WHEEL_SPIN_DURATION_MS + 50)
-
-    return () => window.clearTimeout(timer)
-  }, [allCompleted])
-
   const rewardMessage = !allCompleted
     ? null
-    : !spinState || spinState.spinning
-      ? 'deciding reward…'
-      : spinState.outcome === 'spawn'
-        ? 'a new penguin spawned!'
-        : 'you get to steal someone else’s penguin!'
+    : rewardStatus === 'approved'
+      ? 'You got a penguin!'
+      : rewardStatus === 'rejected'
+        ? 'Reward request rejected.'
+        : rewardStatus === 'error'
+          ? rewardError ?? 'Reward request failed.'
+          : 'Waiting for penguin approval…'
 
   return (
     <div>
@@ -457,19 +331,22 @@ function TaskChecklist({
           allCompleted ? 'grid-cols-[128px_1fr]' : 'grid-cols-[96px_1fr]'
         }`}
       >
-        {allCompleted && spinState ? (
-          <RewardSpinWheel
-            outcome={spinState.outcome}
-            targetAngle={spinState.targetAngle}
-            spinning={spinState.spinning}
-          />
-        ) : (
-          <TaskPenguinProgress completed={completedTasks.size} />
-        )}
+        <TaskPenguinProgress completed={completedTasks.size} />
         {rewardMessage && (
-          <p className="font-[Manrope] text-base font-extrabold leading-6 text-[var(--ink)]">
-            {rewardMessage}
-          </p>
+          <div>
+            <p className="font-[Manrope] text-base font-extrabold leading-6 text-[var(--ink)]">
+              {rewardMessage}
+            </p>
+            {(rewardStatus === 'rejected' || rewardStatus === 'error') && (
+              <button
+                type="button"
+                className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-2 text-xs font-extrabold text-[var(--ink)]"
+                onClick={onRetryReward}
+              >
+                Retry reward request
+              </button>
+            )}
+          </div>
         )}
       </div>
       <p className="mb-4 text-xs font-semibold text-[var(--muted)]">
@@ -1320,17 +1197,6 @@ function UsageContent({
           <strong>{formatMinutes(displayTotalMinutes)}</strong>
         </div>
         <div className="daily-goal">
-          <div className="goal-ring">
-            <div>
-              <strong>
-                {DAILY_LIMIT_MINUTES > 0
-                  ? Math.min(100, Math.round((displayTotalMinutes / DAILY_LIMIT_MINUTES) * 100))
-                  : 0}
-                %
-              </strong>
-              <span>of limit</span>
-            </div>
-          </div>
           <div>
             <span className="summary-label">Daily limit</span>
             <strong>6h 30m</strong>
@@ -2147,7 +2013,6 @@ export default function App({
   const [challengeStarted, setChallengeStarted] = useState(false)
   const [rewardsOpen, setRewardsOpen] = useState(false)
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
-  const [icebergOpen, setIcebergOpen] = useState(false)
   const [penguins, setPenguins] = useState<CollectionPenguin[]>(MY_PENGUIN_COLLECTION)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [verificationOpen, setVerificationOpen] = useState(false)
@@ -2158,13 +2023,6 @@ export default function App({
       type: 'verification',
       friendName: 'Maya Chen',
       sourceApp: 'Instagram',
-      createdAt: 'Just now',
-    },
-    {
-      id: 'notif-stole-1',
-      type: 'stole',
-      friendName: 'Maya Chen',
-      penguinName: 'Pippin',
       createdAt: 'Just now',
     },
   ])
@@ -2179,9 +2037,13 @@ export default function App({
   const [currentTime, setCurrentTime] = useState(0)
   const [isFocusSessionActive, setIsFocusSessionActive] = useState(false)
   const [openEditorRequest, setOpenEditorRequest] = useState(0)
-  const [dailyStudyHours, setDailyStudyHours] = useState(4)
   const [studyLengthMinutes, setStudyLengthMinutes] = useState(60)
   const [whitelist, setWhitelist] = useState<Whitelist>(EMPTY_WHITELIST)
+  const [taskRewardRequest, setTaskRewardRequest] =
+    useState<PendingTaskRewardRequest | null>(null)
+  const [taskRewardStatus, setTaskRewardStatus] =
+    useState<'idle' | 'pending' | 'rejected' | 'approved' | 'error'>('idle')
+  const [taskRewardError, setTaskRewardError] = useState<string | null>(null)
 
   useEffect(() => {
     // A fresh web/native app launch must not inherit an active session.
@@ -2235,7 +2097,6 @@ export default function App({
         Number(await getItem('glacier-next-payout')) || initialNow + PENGIES_INTERVAL
 
       setCurrentUser({ ...storedState.currentUser, pengies: storedPengies })
-      setDailyStudyHours(storedState.dailyStudyHours)
       setStudyLengthMinutes(storedState.studyLengthMinutes)
       setCompletedTasks(new Set(storedState.completedTasks))
       setFocusTasks(storedState.focusTasks)
@@ -2272,7 +2133,6 @@ export default function App({
     void (async () => {
       await saveLocalUserState({
         currentUser: { ...currentUser, pengies },
-        dailyStudyHours,
         studyLengthMinutes,
         pausedApps: [],
         completedTasks: [...completedTasks],
@@ -2286,7 +2146,6 @@ export default function App({
   }, [
     completedTasks,
     currentUser,
-    dailyStudyHours,
     darkMode,
     focusTasks,
     nextPayout,
@@ -2297,42 +2156,156 @@ export default function App({
 
   const payoutMinutes = Math.max(0, Math.ceil((nextPayout - currentTime) / 60_000))
   const payoutLabel = `${Math.floor(payoutMinutes / 60)}h ${payoutMinutes % 60}m`
-  const toggleTask = (taskNumber: number) => {
-    setCompletedTasks((current) => {
-      const next = new Set(current)
-      if (next.has(taskNumber)) next.delete(taskNumber)
-      else next.add(taskNumber)
-      return next
-    })
+  const awardingCycles = useRef(new Set<string>())
+
+  const awardTaskReward = async (request: PendingTaskRewardRequest) => {
+    if (request.rewarded || awardingCycles.current.has(request.cycleId)) return
+    awardingCycles.current.add(request.cycleId)
+    try {
+      const penguinId = `task-reward-${request.cycleId}`
+      const collection = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
+      if (!collection.some((penguin) => penguin.id === penguinId)) {
+        const rewardPenguin: CollectionPenguin = {
+          id: penguinId,
+          name: `Glacier ${collection.length + 1}`,
+          role: 'Task Champion',
+          daysOld: 0,
+          pengiesRate: 8,
+          accent: '#27a9ca',
+          bodyTone: 'frost',
+          accessory: 'scarf',
+          facing: 'right',
+        }
+        await savePenguinCollection([...collection, rewardPenguin])
+      }
+      const refreshed = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
+      setPenguins(refreshed)
+      const rewarded = { ...request, status: 'pending' as const, rewarded: true, lastStatusError: null }
+      await savePendingTaskRewardRequest(rewarded)
+      setTaskRewardRequest(rewarded)
+      setTaskRewardStatus('approved')
+      setTaskRewardError(null)
+    } catch (error) {
+      const message =
+        error instanceof Error ? error.message : 'The penguin reward could not be persisted.'
+      setTaskRewardStatus('error')
+      setTaskRewardError(message)
+    } finally {
+      awardingCycles.current.delete(request.cycleId)
+    }
   }
 
-  const activeStoleNotification = notifications.find(
-    (item): item is Extract<AppNotification, { type: 'stole' }> => item.type === 'stole',
-  )
-  const pendingTheft = activeStoleNotification
-    ? {
-        notificationId: activeStoleNotification.id,
-        friendName: activeStoleNotification.friendName,
-        penguinName: activeStoleNotification.penguinName,
+  const retryTaskReward = () => {
+    if (!taskRewardRequest || taskRewardRequest.rewarded) return
+    const attemptId =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${taskRewardRequest.cycleId}-${Date.now()}`
+    const retry = createTaskRewardRequest(taskRewardRequest.cycleId, attemptId)
+    setTaskRewardRequest(retry)
+    setTaskRewardStatus('pending')
+    setTaskRewardError(null)
+    void (async () => {
+      try {
+        await savePendingTaskRewardRequest(retry)
+        await submitTaskRewardRequest(retry)
+      } catch (error) {
+        const message =
+          error instanceof Error ? error.message : 'The reward request could not be submitted.'
+        const failed = { ...retry, status: 'rejected' as const, lastStatusError: message }
+        setTaskRewardRequest(failed)
+        setTaskRewardStatus('rejected')
+        setTaskRewardError(message)
+        await savePendingTaskRewardRequest(failed)
       }
-    : null
+    })()
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    void loadPendingTaskRewardRequest().then((request) => {
+      if (cancelled || !request) return
+      setTaskRewardRequest(request)
+      setTaskRewardStatus(request.rewarded ? 'approved' : request.status)
+      setTaskRewardError(request.lastStatusError)
+      if (request.rewarded) void awardTaskReward(request)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!taskRewardRequest || taskRewardRequest.rewarded) return
+    let cancelled = false
+    const poll = async () => {
+      const result = await checkTaskRewardRequestStatus(taskRewardRequest)
+      if (cancelled) return
+      if (result.status === 'approved') {
+        await awardTaskReward(taskRewardRequest)
+        return
+      }
+      if (result.status === 'rejected') {
+        const rejected = { ...taskRewardRequest, status: 'rejected' as const, lastStatusError: null }
+        setTaskRewardRequest(rejected)
+        setTaskRewardStatus('rejected')
+        setTaskRewardError(null)
+        await savePendingTaskRewardRequest(rejected)
+        return
+      }
+      if (result.errorCode) {
+        setTaskRewardStatus('error')
+        setTaskRewardError(
+          result.errorCode === 'NETWORK_ERROR'
+            ? NETWORK_ERROR_MESSAGE
+            : `Approval status check failed: ${result.errorCode}`,
+        )
+      }
+    }
+    void poll()
+    const interval = window.setInterval(poll, 10_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [taskRewardRequest])
+  const toggleTask = (taskNumber: number) => {
+    const next = new Set(completedTasks)
+    if (next.has(taskNumber)) next.delete(taskNumber)
+    else next.add(taskNumber)
+    setCompletedTasks(next)
+    if (completedTasks.size < TOTAL_DAILY_TASKS && next.size === TOTAL_DAILY_TASKS) {
+      const cycleId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+      const attemptId =
+        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+          ? crypto.randomUUID()
+          : `${cycleId}-${Date.now()}`
+      const request = createTaskRewardRequest(cycleId, attemptId)
+      setTaskRewardRequest(request)
+      setTaskRewardStatus('pending')
+      setTaskRewardError(null)
+      void (async () => {
+        try {
+          await savePendingTaskRewardRequest(request)
+          await submitTaskRewardRequest(request)
+        } catch (error) {
+          const message =
+            error instanceof Error ? error.message : 'The reward request could not be submitted.'
+          setTaskRewardStatus('error')
+          setTaskRewardError(message)
+          const visibleRequest = { ...request, lastStatusError: message }
+          setTaskRewardRequest(visibleRequest)
+          await savePendingTaskRewardRequest(visibleRequest)
+        }
+      })()
+    }
+  }
 
   const handleDismissNotification = (id: string) => {
     setNotifications((current) => current.filter((item) => item.id !== id))
-  }
-
-  if (icebergOpen) {
-    return (
-      <main className={darkMode ? 'dark-mode' : ''}>
-        <IcebergFullscreen
-          penguins={penguins}
-          darkMode={darkMode}
-          onClose={() => setIcebergOpen(false)}
-          pendingTheft={pendingTheft}
-          onTheftAnimationComplete={handleDismissNotification}
-        />
-      </main>
-    )
   }
 
   return (
@@ -2385,10 +2358,6 @@ export default function App({
                 notifications={notifications}
                 darkMode={darkMode}
                 onClose={() => setNotificationsOpen(false)}
-                onSelectStoleNotification={() => {
-                  setNotificationsOpen(false)
-                  setIcebergOpen(true)
-                }}
                 onSelectVerificationNotification={() => {
                   setNotificationsOpen(false)
                   setVerificationOpen(true)
@@ -2399,21 +2368,6 @@ export default function App({
             )}
           </div>
         </header>
-
-        {verificationOpen && (
-          <ImageVerificationPopup
-            darkMode={darkMode}
-            stage={verificationStage}
-            onClose={() => setVerificationOpen(false)}
-            onChecked={() => setVerificationStage('decision')}
-            onResolve={() => {
-              setVerificationOpen(false)
-              setNotifications((current) =>
-                current.filter((item) => item.id !== 'notif-verification-1'),
-              )
-            }}
-          />
-        )}
 
         <div className={activeNav === 'Focus' ? 'block' : 'hidden'}>
           <FocusPage
@@ -2445,9 +2399,7 @@ export default function App({
         </div>
         {activeNav === 'Profile' ? (
           <SettingsPage
-            dailyStudyHours={dailyStudyHours}
             data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
-            onDailyStudyHoursChange={setDailyStudyHours}
             onProfileChange={(updates) => setCurrentUser((prev) => ({ ...prev, ...updates }))}
             onStudyLengthChange={setStudyLengthMinutes}
             studyLengthMinutes={studyLengthMinutes}
@@ -2455,7 +2407,7 @@ export default function App({
         ) : activeNav === 'Home' ? (
           <>
             <section id="penguin-stage" className="penguin-stage">
-              <ThreeGlacierScene darkMode={darkMode} />
+              <ThreeGlacierScene darkMode={darkMode} penguinCount={penguins.length} />
               <div className="level-card colony-level-card">
                 <div className="level-top">
                   <div className="crystal-badge">
@@ -2551,7 +2503,13 @@ export default function App({
                       </button>
                     </div>
                     <div className="relative z-10 mt-6">
-                      <TaskChecklist completedTasks={completedTasks} onToggleTask={toggleTask} />
+                      <TaskChecklist
+                        completedTasks={completedTasks}
+                        onToggleTask={toggleTask}
+                        rewardStatus={taskRewardStatus}
+                        rewardError={taskRewardError}
+                        onRetryReward={retryTaskReward}
+                      />
                     </div>
                   </section>
                 </div>,
@@ -2583,6 +2541,21 @@ export default function App({
           </>
         ) : null}
       </section>
+      {verificationOpen && (
+        <ImageVerificationPopup
+          darkMode={darkMode}
+          stage={verificationStage}
+          onClose={() => setVerificationOpen(false)}
+          onChecked={() => setVerificationStage('decision')}
+          onResolve={() => {
+            setVerificationOpen(false)
+            setVerificationStage('request')
+            setNotifications((current) =>
+              current.filter((item) => item.type !== 'verification'),
+            )
+          }}
+        />
+      )}
 
       <nav className="bottom-nav" aria-label="Main navigation">
         {[

@@ -5,13 +5,6 @@ import React from 'react'
 export type AppNotification =
   | {
       id: string
-      type: 'stole'
-      friendName: string
-      penguinName: string
-      createdAt: string
-    }
-  | {
-      id: string
       type: 'review'
       taskName: string
       createdAt: string
@@ -28,7 +21,6 @@ export function NotificationsPopover({
   notifications,
   darkMode,
   onClose,
-  onSelectStoleNotification,
   onSelectVerificationNotification,
   onDismissNotification,
   onClearAll,
@@ -36,7 +28,6 @@ export function NotificationsPopover({
   notifications: AppNotification[]
   darkMode: boolean
   onClose: () => void
-  onSelectStoleNotification: (notification: Extract<AppNotification, { type: 'stole' }>) => void
   onSelectVerificationNotification: (
     notification: Extract<AppNotification, { type: 'verification' }>,
   ) => void
@@ -102,55 +93,6 @@ export function NotificationsPopover({
       ) : (
         <ul className="flex max-h-80 flex-col gap-2 overflow-y-auto pr-0.5">
           {notifications.map((item) => {
-            if (item.type === 'stole') {
-              return (
-                <li
-                  key={item.id}
-                  className={`group relative flex items-start gap-3 rounded-xl border p-3 transition-colors ${
-                    darkMode
-                      ? 'border-[#4a3e6b] bg-[#241f42]/80 hover:bg-[#2d2652]'
-                      : 'border-[#ffd9d2] bg-[#fff5f3] hover:bg-[#ffebe7]'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    onClick={() => onSelectStoleNotification(item)}
-                    className="flex flex-1 items-start gap-3 text-left"
-                  >
-                    <span
-                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full text-xs font-extrabold ${
-                        darkMode ? 'bg-[#5c3659] text-[#ffd4e0]' : 'bg-[#ffe0da] text-[#b93822]'
-                      }`}
-                      aria-hidden="true"
-                    >
-                      !
-                    </span>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold leading-snug">
-                        {item.friendName} stole {item.penguinName}!
-                      </p>
-                      <p
-                        className={`mt-1 text-[11px] font-semibold ${
-                          darkMode ? 'text-[#f2a8b8]' : 'text-[#b93822]'
-                        }`}
-                      >
-                        Click to go to the iceberg →
-                      </p>
-                      <p className="mt-1 text-[10px] opacity-60">{item.createdAt}</p>
-                    </div>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDismissNotification(item.id)}
-                    aria-label={`Dismiss notification: ${item.friendName} stole ${item.penguinName}`}
-                    className="shrink-0 rounded-md px-1.5 py-0.5 text-[11px] opacity-50 transition-opacity hover:opacity-100"
-                  >
-                    ✕
-                  </button>
-                </li>
-              )
-            }
-
             if (item.type === 'verification') {
               return (
                 <li
@@ -166,20 +108,8 @@ export function NotificationsPopover({
                     onClick={() => onSelectVerificationNotification(item)}
                     className="flex flex-1 items-start gap-3 text-left"
                   >
-                    <span
-                      className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${
-                        darkMode ? 'bg-[#244e68] text-[#9ee8f7]' : 'bg-[#d9f3f8] text-[#13738c]'
-                      }`}
-                      aria-hidden="true"
-                    >
-                      <svg
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="2"
-                      >
+                    <span className={`mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full ${darkMode ? 'bg-[#244e68] text-[#9ee8f7]' : 'bg-[#d9f3f8] text-[#13738c]'}`} aria-hidden="true">
+                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                         <path d="M12 3 5 6v5c0 4.6 2.7 8.1 7 10 4.3-1.9 7-5.4 7-10V6l-7-3Z" />
                         <path d="m9 12 2 2 4-4" />
                       </svg>

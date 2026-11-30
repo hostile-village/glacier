@@ -102,7 +102,6 @@ export const INITIAL_FOCUS_TASKS: FocusTask[] = [
 
 export type LocalUserState = {
   currentUser: SocialUser
-  dailyStudyHours: number
   studyLengthMinutes: number
   pausedApps: string[]
   completedTasks: number[]
@@ -113,7 +112,6 @@ export type LocalUserState = {
 
 export const DEFAULT_LOCAL_USER_STATE: LocalUserState = {
   currentUser: DEFAULT_CURRENT_USER,
-  dailyStudyHours: 4,
   studyLengthMinutes: 60,
   pausedApps: [],
   completedTasks: [],
@@ -162,14 +160,6 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
           : DEFAULT_CURRENT_USER.pengies,
     }
 
-    const dailyStudyHours =
-      typeof parsed.dailyStudyHours === 'number' &&
-      Number.isFinite(parsed.dailyStudyHours) &&
-      parsed.dailyStudyHours >= 4 &&
-      parsed.dailyStudyHours <= 16
-        ? parsed.dailyStudyHours
-        : DEFAULT_LOCAL_USER_STATE.dailyStudyHours
-
     const studyLengthMinutes =
       typeof parsed.studyLengthMinutes === 'number' &&
       Number.isFinite(parsed.studyLengthMinutes) &&
@@ -213,7 +203,6 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
 
     return {
       currentUser,
-      dailyStudyHours,
       studyLengthMinutes,
       pausedApps,
       completedTasks,

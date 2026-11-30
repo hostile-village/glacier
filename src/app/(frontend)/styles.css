@@ -1290,43 +1290,6 @@ body.glacier-maximized .bottom-nav {
   color: #b8dce5;
   font-size: 10px;
 }
-.goal-ring {
-  --progress: 69%;
-  width: 76px;
-  height: 76px;
-  flex: 0 0 auto;
-  display: grid;
-  place-items: center;
-  border-radius: 50%;
-  background: conic-gradient(#6be1df var(--progress), rgba(255, 255, 255, 0.13) 0);
-}
-.goal-ring::before {
-  content: '';
-  width: 58px;
-  height: 58px;
-  grid-area: 1 / 1;
-  border-radius: 50%;
-  background: #165e72;
-}
-.goal-ring > div {
-  z-index: 1;
-  grid-area: 1 / 1;
-  text-align: center;
-}
-.goal-ring strong,
-.goal-ring span {
-  display: block;
-}
-.goal-ring strong {
-  font:
-    800 15px 'Manrope',
-    sans-serif;
-}
-.goal-ring span {
-  color: #b8dce5;
-  font-size: 7px;
-  text-transform: uppercase;
-}
 .usage-bars {
   position: relative;
   height: 106px;
@@ -2521,7 +2484,6 @@ body.glacier-maximized .bottom-nav {
   background: linear-gradient(135deg, #151d3d 0%, #252956 54%, #493977 100%);
   box-shadow: 0 16px 38px rgba(2, 4, 15, 0.34);
 }
-.dark-mode .goal-ring::before,
 .dark-mode .focus-dial::before {
   background: #282b58;
 }
