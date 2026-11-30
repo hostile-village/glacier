@@ -310,14 +310,14 @@ export function SettingsPage({
             </div>
             <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
               <span>
-                <strong className="block text-[11px]">Study Length</strong>
+                <strong className="block text-[11px]">Focus period time</strong>
                 <small className="mt-1 block text-[9px] text-[var(--muted)]">
                   Minutes per focus session
                 </small>
               </span>
               <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--card)]">
                 <button
-                  aria-label="Decrease Study Length"
+                  aria-label="Decrease focus period time"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
                   disabled={studyLengthIndex === 0}
                   onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex - 1])}
@@ -332,7 +332,7 @@ export function SettingsPage({
                   {studyLengthMinutes} mins
                 </strong>
                 <button
-                  aria-label="Increase Study Length"
+                  aria-label="Increase focus period time"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
                   disabled={studyLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
                   onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex + 1])}

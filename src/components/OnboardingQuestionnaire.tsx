@@ -17,11 +17,13 @@ import {
 } from '@/lib/local-profile'
 import {
   getAppCatalog,
+  getNotificationAccess,
   getWeeklyUsageData,
   getWatcherStatus,
   openOverlaySettings,
   openUsageAccessSettings,
   requestBatteryOptimizationExemption,
+  requestNotificationAccess,
   startWatcher,
 } from '@/lib/capacitor'
 import {
@@ -72,6 +74,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [batteryOptimizationExempt, setBatteryOptimizationExempt] = useState(false)
   const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false)
   const [usageAccessGranted, setUsageAccessGranted] = useState(false)
+  const [notificationAccessAvailable, setNotificationAccessAvailable] = useState<boolean | null>(
+    null,
+  )
+  const [notificationAccessGranted, setNotificationAccessGranted] = useState(false)
+  const [requestingNotificationAccess, setRequestingNotificationAccess] = useState(false)
   const [watcherStarted, setWatcherStarted] = useState(false)
   const [startingWatcher, setStartingWatcher] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -179,6 +186,31 @@ export default function OnboardingQuestionnaire({ step }: Props) {
       active = false
     }
   }, [native, router, step])
+
+  useEffect(() => {
+    if (step !== 1) return
+
+    let active = true
+    const refreshNotificationAccess = () => {
+      void getNotificationAccess()
+        .then((status) => {
+          if (!active) return
+          setNotificationAccessAvailable(status.available)
+          setNotificationAccessGranted(status.granted)
+        })
+        .catch(() => {
+          if (!active) return
+          setNotificationAccessAvailable(native)
+          setError('Notification access status could not be checked. Please try again.')
+        })
+    }
+    refreshNotificationAccess()
+    document.addEventListener('visibilitychange', refreshNotificationAccess)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', refreshNotificationAccess)
+    }
+  }, [native, step])
 
   useEffect(() => {
     if (step !== 1 || !Capacitor.isNativePlatform()) return
@@ -398,6 +430,24 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     }
   }
 
+  async function enableNotificationAccess() {
+    setError('')
+    setRequestingNotificationAccess(true)
+    try {
+      const status = await requestNotificationAccess()
+      setNotificationAccessAvailable(status.available)
+      setNotificationAccessGranted(status.granted)
+    } catch (requestError) {
+      setError(
+        requestError instanceof Error
+          ? requestError.message
+          : 'Notification access could not be enabled. Please try again.',
+      )
+    } finally {
+      setRequestingNotificationAccess(false)
+    }
+  }
+
   const buttonClass =
     'rounded-xl bg-[#123f50] px-4 py-3.5 text-center text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:opacity-60'
   const normalizedAppSearch = appSearch.trim().toLowerCase()
@@ -582,6 +632,44 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                   )}
                 </div>
               </div>
+            </fieldset>
+
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">
+                Focus session notifications
+              </legend>
+              <p className="text-sm leading-5 text-slate-700">
+                Allow notifications to see your focus timer and receive an alert when a session
+                ends.
+              </p>
+              {notificationAccessAvailable === null ? (
+                <p className="mt-3 text-xs text-slate-500" role="status">
+                  Checking notification access…
+                </p>
+              ) : !notificationAccessAvailable ? (
+                <p className="mt-3 text-xs text-slate-500">
+                  Notifications are not available in this browser.
+                </p>
+              ) : notificationAccessGranted ? (
+                <p className="mt-3 text-xs font-bold text-emerald-800" role="status">
+                  Notification access enabled.
+                </p>
+              ) : (
+                <>
+                  <button
+                    className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:opacity-60"
+                    disabled={requestingNotificationAccess}
+                    onClick={() => void enableNotificationAccess()}
+                    type="button"
+                  >
+                    {requestingNotificationAccess ? 'Requesting…' : 'Enable notifications'}
+                  </button>
+                  <p className="mt-2 text-xs leading-5 text-slate-500">
+                    If you’ve blocked notifications before, enable them in your device or browser
+                    settings.
+                  </p>
+                </>
+              )}
             </fieldset>
 
             {native && (

@@ -119,6 +119,10 @@ type IconName =
   | 'moon'
   | 'sun'
   | 'list'
+  | 'save'
+  | 'trash'
+  | 'pencil'
+  | 'x'
 
 function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -231,6 +235,25 @@ function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
       </>
     ),
     list: <path d="M5 6h14M5 12h14M5 18h14" />,
+    save: (
+      <>
+        <path d="M5 3h12l4 4v14H3V3h2Z" />
+        <path d="M7 3v6h10V3M7 21v-8h10v8" />
+      </>
+    ),
+    trash: (
+      <>
+        <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6" />
+        <path d="M10 10v7M14 10v7" />
+      </>
+    ),
+    pencil: (
+      <>
+        <path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z" />
+        <path d="m14.5 6 3.5 3.5" />
+      </>
+    ),
+    x: <path d="m6 6 12 12M18 6 6 18" />,
   }
 
   return (
@@ -491,11 +514,10 @@ const createFocusPlan = (
   })
 }
 
-const sessionTaskScheduleLabel = (task: ScheduledFocusTask) =>
-  `${task.scheduledMinutes} min focus time`
-
 function FocusPage({
   focusTasks,
+  completedTasks,
+  onCompletedTasksChange,
   focusRewardProgress,
   rewardProgressReady,
   rewardPersistenceError,
@@ -511,6 +533,8 @@ function FocusPage({
   isVisible,
 }: {
   focusTasks: FocusTask[]
+  completedTasks: Set<number>
+  onCompletedTasksChange: Dispatch<SetStateAction<Set<number>>>
   focusRewardProgress: FocusRewardProgress
   rewardProgressReady: boolean
   rewardPersistenceError: string | null
@@ -535,7 +559,6 @@ function FocusPage({
   const [taskToRemove, setTaskToRemove] = useState<FocusTask | null>(null)
   const [isSessionActive, setIsSessionActive] = useState(sessionActive)
   const [sessionTasks, setSessionTasks] = useState<ScheduledFocusTask[]>([])
-  const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
   const [progressedSessionTasks, setProgressedSessionTasks] = useState<Set<number>>(() => new Set())
   const [sessionDurationMinutes, setSessionDurationMinutes] = useState(25)
   const [focusPauseApps, setFocusPauseApps] = useState<FocusPauseApps>({})
@@ -553,6 +576,10 @@ function FocusPage({
   const remainingMinutes = Math.ceil(Math.max(0, secondsLeft) / 60)
   const completedAllSessionTasks =
     sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
+  const activeFocusTasks = (isSessionActive ? sessionTasks : focusTasks).filter(
+    (task) => !completedTasks.has(task.id),
+  )
+  const completedFocusTasks = focusTasks.filter((task) => completedTasks.has(task.id))
   const appsPausedDuringFocus = useMemo(
     () => buildFocusPauseAppList(focusPauseApps, focusPauseCatalog, blockAllAppsInFocusMode),
     [blockAllAppsInFocusMode, focusPauseApps, focusPauseCatalog],
@@ -604,7 +631,6 @@ function FocusPage({
     setSessionDurationMinutes(25)
     setFocusNotificationReady(false)
     setSessionTasks([])
-    setCompletedSessionTasks(new Set())
     setProgressedSessionTasks(new Set())
     onSessionChange(false)
   }
@@ -748,6 +774,22 @@ function FocusPage({
           : task,
       ),
     )
+    if (isSessionActive) {
+      setSessionTasks((tasks) =>
+        tasks.map((task) =>
+          task.id === editingTaskId
+            ? { ...task, title, estimateMinutes, dueDate: editingTaskDueDate }
+            : task,
+        ),
+      )
+    }
+    setEditingTaskId(null)
+    setEditingTaskTitle('')
+    setEditingTaskEstimate('')
+    setEditingTaskDueDate('')
+  }
+
+  const cancelFocusTaskEdit = () => {
     setEditingTaskId(null)
     setEditingTaskTitle('')
     setEditingTaskEstimate('')
@@ -756,13 +798,12 @@ function FocusPage({
 
   const startFocusSession = () => {
     const plan = createFocusPlan(
-      prioritizeFocusTasks(focusTasks),
+      prioritizeFocusTasks(focusTasks.filter((task) => !completedTasks.has(task.id))),
       Math.min(120, Math.max(15, sessionLengthMinutes)),
     ).filter((task) => task.scheduledMinutes > 0)
     const duration = plan.reduce((total, task) => total + task.scheduledMinutes, 0)
 
     setSessionTasks(plan)
-    setCompletedSessionTasks(new Set())
     setProgressedSessionTasks(new Set())
     setSessionDurationMinutes(duration)
     setSecondsLeft(duration * 60)
@@ -791,38 +832,194 @@ function FocusPage({
 
   const toggleSessionTask = (task: ScheduledFocusTask) => {
     const isProgressed = progressedSessionTasks.has(task.id)
-    const completesTask = task.scheduledMinutes >= taskMinutes(task)
     setProgressedSessionTasks((current) => {
       const next = new Set(current)
       if (isProgressed) next.delete(task.id)
       else next.add(task.id)
       return next
     })
-    if (completesTask) {
-      setCompletedSessionTasks((current) => {
+    onCompletedTasksChange((current) => {
+      const next = new Set(current)
+      if (isProgressed) next.delete(task.id)
+      else next.add(task.id)
+      return next
+    })
+  }
+
+  const toggleFocusTaskCompletion = (task: FocusTask | ScheduledFocusTask) => {
+    const scheduledTask = sessionTasks.find((item) => item.id === task.id)
+    if (isSessionActive && scheduledTask) {
+      toggleSessionTask(scheduledTask)
+      return
+    }
+
+    onCompletedTasksChange((current) => {
+      const next = new Set(current)
+      if (next.has(task.id)) next.delete(task.id)
+      else next.add(task.id)
+      return next
+    })
+  }
+
+  const renderTaskRow = (task: FocusTask | ScheduledFocusTask) => {
+    const isCompleted = completedTasks.has(task.id)
+    const scheduledMinutes = 'scheduledMinutes' in task ? task.scheduledMinutes : null
+    const taskTimeLabel =
+      scheduledMinutes !== null
+        ? `${scheduledMinutes} min focus time`
+        : task.estimateMinutes && task.estimateMinutes > 0
+          ? `${task.estimateMinutes} min`
+          : 'No estimate'
+
+    if (editingTaskId === task.id) {
+      return (
+        <form className="focus-task-edit" key={task.id} onSubmit={saveFocusTask}>
+          <label className="task-title-field">
+            <span className="sr-only">Edit task</span>
+            <input
+              autoFocus
+              maxLength={100}
+              onChange={(event) => setEditingTaskTitle(event.target.value)}
+              value={editingTaskTitle}
+            />
+          </label>
+          <div className="task-edit-details">
+            <label>
+              <span>Time estimate</span>
+              <span className="time-estimate-input">
+                <input
+                  aria-label="Time estimate in minutes"
+                  inputMode="numeric"
+                  max="999"
+                  min="1"
+                  onChange={(event) => setEditingTaskEstimate(event.target.value)}
+                  placeholder="0"
+                  type="number"
+                  value={editingTaskEstimate}
+                />
+                <b>min</b>
+              </span>
+            </label>
+            <label>
+              <span>Due date</span>
+              <input
+                onChange={(event) => setEditingTaskDueDate(event.target.value)}
+                type="date"
+                value={editingTaskDueDate}
+              />
+            </label>
+          </div>
+          <div className="task-edit-actions">
+            <button
+              aria-label="Save task changes"
+              className="task-edit-save"
+              disabled={!editingTaskTitle.trim()}
+              title="Save changes"
+              type="submit"
+            >
+              <Icon name="save" size={18} />
+            </button>
+            <button
+              aria-label="Cancel editing task"
+              className="task-edit-cancel"
+              onClick={cancelFocusTaskEdit}
+              title="Cancel"
+              type="button"
+            >
+              <Icon name="x" size={18} />
+            </button>
+          </div>
+        </form>
+      )
+    }
+
+    return (
+      <article className={`focus-task-row${isCompleted ? ' completed' : ''}`} key={task.id}>
+        <span>{String(task.id).padStart(2, '0')}</span>
+        <div className="focus-task-copy">
+          <strong>{task.title}</strong>
+          <small>
+            {taskTimeLabel} · {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}
+          </small>
+          <span className="task-plan-progress">
+            <i
+              aria-label={
+                isCompleted
+                  ? `${task.title} completed`
+                  : `${task.spentMinutes} of ${totalTaskMinutes(task)} minutes complete`
+              }
+              role="progressbar"
+              style={
+                {
+                  '--task-plan-progress': isCompleted
+                    ? '100%'
+                    : `${(task.spentMinutes / totalTaskMinutes(task)) * 100}%`,
+                } as React.CSSProperties
+              }
+            />
+          </span>
+        </div>
+        <div className="focus-task-actions">
+          <button
+            aria-label={`Mark ${task.title} as ${isCompleted ? 'not done' : 'done'}`}
+            className="task-action-complete"
+            onClick={() => toggleFocusTaskCompletion(task)}
+            title={isCompleted ? 'Mark as not done' : 'Mark as done'}
+            type="button"
+          >
+            <Icon name="checkmark" size={17} />
+          </button>
+          <button
+            aria-label={`Edit ${task.title}`}
+            onClick={() => {
+              setEditingTaskId(task.id)
+              setEditingTaskTitle(task.title)
+              setEditingTaskEstimate(task.estimateMinutes?.toString() ?? '')
+              setEditingTaskDueDate(task.dueDate)
+            }}
+            title="Edit task"
+            type="button"
+          >
+            <Icon name="pencil" size={16} />
+          </button>
+          <button
+            aria-label={`Remove ${task.title}`}
+            className="focus-task-remove"
+            onClick={() => setTaskToRemove(task)}
+            title="Remove task"
+            type="button"
+          >
+            <Icon name="trash" size={16} />
+          </button>
+        </div>
+      </article>
+    )
+  }
+
+  const removeFocusTask = (task: FocusTask) => {
+    onFocusTasksChange((tasks) => tasks.filter((item) => item.id !== task.id))
+    onCompletedTasksChange((current) => {
+      const next = new Set(current)
+      next.delete(task.id)
+      return next
+    })
+
+    const remainingSessionTasks = sessionTasks.filter((item) => item.id !== task.id)
+    if (isSessionActive && remainingSessionTasks.length !== sessionTasks.length) {
+      const elapsedSeconds = Math.max(0, sessionDurationMinutes * 60 - secondsLeft)
+      const nextDuration = remainingSessionTasks.reduce(
+        (total, item) => total + item.scheduledMinutes,
+        0,
+      )
+      setSessionTasks(remainingSessionTasks)
+      setSessionDurationMinutes(nextDuration)
+      setSecondsLeft(Math.max(0, nextDuration * 60 - elapsedSeconds))
+      setProgressedSessionTasks((current) => {
         const next = new Set(current)
-        if (isProgressed) next.delete(task.id)
-        else next.add(task.id)
+        next.delete(task.id)
         return next
       })
     }
-    onFocusTasksChange((tasks) =>
-      isProgressed
-        ? tasks.some((plannerTask) => plannerTask.id === task.id)
-          ? tasks.map((plannerTask) => (plannerTask.id === task.id ? task : plannerTask))
-          : [...tasks, task].sort((a, b) => a.id - b.id)
-        : completesTask
-          ? tasks.filter((plannerTask) => plannerTask.id !== task.id)
-          : tasks.map((plannerTask) =>
-              plannerTask.id === task.id
-                ? {
-                    ...plannerTask,
-                    estimateMinutes: Math.max(taskMinutes(plannerTask) - task.scheduledMinutes, 0),
-                    spentMinutes: plannerTask.spentMinutes + task.scheduledMinutes,
-                  }
-                : plannerTask,
-            ),
-    )
   }
 
   const formattedTime = `${String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:${String(secondsLeft % 60).padStart(2, '0')}`
@@ -845,65 +1042,65 @@ function FocusPage({
 
       <div className={`focus-layout${isSessionActive ? ' session-active' : ' session-ready'}`}>
         {isSessionActive && (
-          <section className="timer-card session-active">
-            <div className="focus-active-session">
-              <div className="timer-card-top">
-                <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col gap-[18px]">
+            <section className="timer-card session-active">
+              <div className="focus-active-session">
+                <div className="timer-card-top">
                   <span className="timer-status">
                     <i className={isRunning ? 'live' : ''} />
                     {secondsLeft <= 0 ? 'Focus session complete' : 'Focus session in progress'}
                   </span>
                   <button
-                    className="rounded-full border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 text-xs font-bold text-[var(--ink)] transition-colors hover:border-cyan-400"
-                    onClick={() => setFocusPausePopupOpen(true)}
+                    aria-label="Reset focus session"
+                    className="session-reset-button"
+                    onClick={resetFocusSession}
+                    title="Return to focus setup"
                     type="button"
                   >
-                    Paused apps ({appsPausedDuringFocus.length})
+                    <Icon name="reset" size={15} />
                   </button>
                 </div>
-                <button
-                  aria-label="Reset focus session"
-                  className="session-reset-button"
-                  onClick={resetFocusSession}
-                  title="Return to focus setup"
-                  type="button"
-                >
-                  <Icon name="reset" size={15} />
-                </button>
-              </div>
-              <p
-                className="rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-2 text-center text-sm font-bold text-cyan-900"
-                role="status"
-                aria-live="polite"
-              >
-                {remainingMinutes} minutes remaining / {sessionDurationMinutes} total minutes
-              </p>
-              {focusNotificationError && (
                 <p
-                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
-                  role="alert"
+                  className="rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-2 text-center text-sm font-bold text-cyan-900"
+                  role="status"
+                  aria-live="polite"
                 >
-                  {focusNotificationError}
+                  {remainingMinutes} minutes remaining / {sessionDurationMinutes} total minutes
                 </p>
-              )}
-              <div
-                className="focus-dial"
-                style={
-                  {
-                    '--timer-progress': `${Math.max(((sessionDurationMinutes * 60 - secondsLeft) / (sessionDurationMinutes * 60)) * 100, 2)}%`,
-                  } as React.CSSProperties
-                }
-              >
-                <div className="focus-dial-inner">
-                  <span>Focus time</span>
-                  <strong>{formattedTime}</strong>
-                  <small>
-                    {sessionTasks.length} planned tasks · {sessionDurationMinutes} min planned
-                  </small>
+                {focusNotificationError && (
+                  <p
+                    className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
+                    role="alert"
+                  >
+                    {focusNotificationError}
+                  </p>
+                )}
+                <div
+                  className="focus-dial"
+                  style={
+                    {
+                      '--timer-progress': `${Math.max(((sessionDurationMinutes * 60 - secondsLeft) / (sessionDurationMinutes * 60)) * 100, 2)}%`,
+                    } as React.CSSProperties
+                  }
+                >
+                  <div className="focus-dial-inner">
+                    <span>Focus time</span>
+                    <strong>{formattedTime}</strong>
+                    <small>
+                      {sessionTasks.length} planned tasks · {sessionDurationMinutes} min planned
+                    </small>
+                  </div>
                 </div>
               </div>
-            </div>
-          </section>
+            </section>
+            <button
+              className="w-full rounded-[24px] border border-black/10 bg-white px-5 py-4 text-left text-sm font-extrabold text-black shadow-[0_12px_32px_rgba(34,100,117,0.08)] transition-colors hover:bg-gray-50"
+              onClick={() => setFocusPausePopupOpen(true)}
+              type="button"
+            >
+              View paused apps
+            </button>
+          </div>
         )}
 
         {!isSessionActive && focusNotificationError && (
@@ -920,12 +1117,12 @@ function FocusPage({
             <div>
               <h3>Focus tasks</h3>
             </div>
-            <span className="selected-count">{focusTasks.length} tasks</span>
+            <span className="selected-count">{activeFocusTasks.length} tasks</span>
           </div>
           <p className="card-description">
             {isSessionActive
               ? `Task time is scheduled in order, up to a ${sessionLengthMinutes}-minute focus session.`
-              : 'Set each task time to preview its planned focus progress. Tasks cannot be completed here.'}
+              : 'Set each task time to preview its planned focus progress.'}
           </p>
           {!isSessionActive && (
             <form className="task-add-form" onSubmit={addFocusTask}>
@@ -944,120 +1141,29 @@ function FocusPage({
             </form>
           )}
           <div className="focus-task-list">
-            {(isSessionActive ? sessionTasks : focusTasks).length === 0 ? (
-              <p className="focus-task-empty">No tasks yet. Add one above to shape your session.</p>
+            {activeFocusTasks.length === 0 ? (
+              <p className="focus-task-empty">
+                {focusTasks.length === 0
+                  ? 'No tasks yet. Add one above to shape your session.'
+                  : 'No active tasks. Add a task or move one back from Completed tasks.'}
+              </p>
             ) : (
-              (isSessionActive ? sessionTasks : focusTasks).map((task) =>
-                isSessionActive ? (
-                  <label
-                    className={`session-task-row${progressedSessionTasks.has(task.id) ? ' logged' : ''}${completedSessionTasks.has(task.id) ? ' completed' : ''}`}
-                    key={task.id}
-                  >
-                    <input
-                      checked={progressedSessionTasks.has(task.id)}
-                      onChange={() => toggleSessionTask(task as ScheduledFocusTask)}
-                      type="checkbox"
-                    />
-                    <span className="session-task-check">
-                      <Icon name="checkmark" size={14} />
-                    </span>
-                    <span>
-                      <strong>{task.title}</strong>
-                      <small>{sessionTaskScheduleLabel(task as ScheduledFocusTask)}</small>
-                    </span>
-                  </label>
-                ) : editingTaskId === task.id ? (
-                  <form className="focus-task-edit" key={task.id} onSubmit={saveFocusTask}>
-                    <label className="task-title-field">
-                      <span className="sr-only">Edit task</span>
-                      <input
-                        autoFocus
-                        maxLength={100}
-                        onChange={(event) => setEditingTaskTitle(event.target.value)}
-                        value={editingTaskTitle}
-                      />
-                    </label>
-                    <div className="task-edit-details">
-                      <label>
-                        <span>Time estimate</span>
-                        <span className="time-estimate-input">
-                          <input
-                            aria-label="Time estimate in minutes"
-                            inputMode="numeric"
-                            max="999"
-                            min="1"
-                            onChange={(event) => setEditingTaskEstimate(event.target.value)}
-                            placeholder="0"
-                            type="number"
-                            value={editingTaskEstimate}
-                          />
-                          <b>min</b>
-                        </span>
-                      </label>
-                      <label>
-                        <span>Due date</span>
-                        <input
-                          onChange={(event) => setEditingTaskDueDate(event.target.value)}
-                          type="date"
-                          value={editingTaskDueDate}
-                        />
-                      </label>
-                    </div>
-                    <div className="task-edit-actions">
-                      <button disabled={!editingTaskTitle.trim()} type="submit">
-                        Save
-                      </button>
-                      <button onClick={() => setEditingTaskId(null)} type="button">
-                        Cancel
-                      </button>
-                    </div>
-                  </form>
-                ) : (
-                  <article className="focus-task-row" key={task.id}>
-                    <span>{String(task.id).padStart(2, '0')}</span>
-                    <div className="focus-task-copy">
-                      <strong>{task.title}</strong>
-                      <small>
-                        {task.estimateMinutes ? `${task.estimateMinutes} min` : 'No estimate'} ·{' '}
-                        {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}
-                      </small>
-                      <span className="task-plan-progress">
-                        <i
-                          aria-label={`${task.spentMinutes} of ${totalTaskMinutes(task)} minutes complete`}
-                          role="progressbar"
-                          style={
-                            {
-                              '--task-plan-progress': `${(task.spentMinutes / totalTaskMinutes(task)) * 100}%`,
-                            } as React.CSSProperties
-                          }
-                        />
-                      </span>
-                    </div>
-                    <div>
-                      <button
-                        onClick={() => {
-                          setEditingTaskId(task.id)
-                          setEditingTaskTitle(task.title)
-                          setEditingTaskEstimate(task.estimateMinutes?.toString() ?? '')
-                          setEditingTaskDueDate(task.dueDate)
-                        }}
-                        type="button"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => setTaskToRemove(task)}
-                        type="button"
-                        className="focus-task-remove"
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </article>
-                ),
-              )
+              activeFocusTasks.map((task) => renderTaskRow(task))
             )}
           </div>
+          <section aria-labelledby="completed-focus-tasks-title" className="completed-focus-tasks">
+            <div className="focus-card-heading">
+              <h3 id="completed-focus-tasks-title">Completed tasks</h3>
+              <span className="selected-count">{completedFocusTasks.length} tasks</span>
+            </div>
+            {completedFocusTasks.length === 0 ? (
+              <p className="focus-task-empty">Tasks you mark as done will appear here.</p>
+            ) : (
+              <div className="focus-task-list">
+                {completedFocusTasks.map((task) => renderTaskRow(task))}
+              </div>
+            )}
+          </section>
           <FocusRewardCard
             progress={focusRewardProgress}
             persistenceError={rewardPersistenceError}
@@ -1194,9 +1300,7 @@ function FocusPage({
                 <button
                   className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-700"
                   onClick={() => {
-                    onFocusTasksChange((tasks) =>
-                      tasks.filter((item) => item.id !== taskToRemove.id),
-                    )
+                    removeFocusTask(taskToRemove)
                     setTaskToRemove(null)
                   }}
                   type="button"
@@ -2717,6 +2821,8 @@ export default function App({
         <div className={activeNav === 'Focus' ? 'block' : 'hidden'}>
           <FocusPage
             focusTasks={focusTasks}
+            completedTasks={completedTasks}
+            onCompletedTasksChange={setCompletedTasks}
             focusRewardProgress={focusRewardProgress}
             rewardProgressReady={focusRewardProgressReady}
             rewardPersistenceError={focusRewardPersistenceError}
@@ -2759,9 +2865,9 @@ export default function App({
                     <Image src="/coin.svg" alt="" width={28} height={28} />
                   </div>
                   <div>
-                    <span className="label">Pengies balance</span>
+                    <span className="label">Pengbucks balance</span>
                     <strong>
-                      {pengies.toLocaleString()} <small>Pengies</small>
+                      {pengies.toLocaleString()} <small>Pengbucks</small>
                     </strong>
                   </div>
                   <span className="income-rate">

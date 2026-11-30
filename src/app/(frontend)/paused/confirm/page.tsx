@@ -69,7 +69,7 @@ export default function PauseConfirmationPage() {
                 <strong className="text-white">
                   {pengiesPerHour.toLocaleString(undefined, { maximumFractionDigits: 1 })}
                 </strong>{' '}
-                pengies/hour
+                pengbucks/hour
               </p>
             )}
             {penguinsRemaining !== null && (

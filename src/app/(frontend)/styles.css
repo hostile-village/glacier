@@ -2146,22 +2146,50 @@ body.glacier-maximized .bottom-nav {
   border-radius: inherit;
   background: #2bac9b;
 }
-.focus-task-row > div {
+.focus-task-row .focus-task-actions {
   display: flex;
+  align-items: center;
   gap: 5px;
 }
-.focus-task-row .focus-task-actions {
-  flex-direction: column;
-  align-items: stretch;
+.completed-focus-tasks {
+  display: grid;
+  gap: 12px;
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
 }
 .focus-task-row button {
-  padding: 8px 10px;
+  width: 32px;
+  height: 32px;
+  display: grid;
+  place-items: center;
+  padding: 0;
   border: 1px solid #dce9eb;
   border-radius: 9px;
   color: #5d747c;
   background: transparent;
-  font-size: 11px;
-  font-weight: 800;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+.focus-task-row .task-action-complete {
+  border-color: #a7dfbd;
+  color: #15803d;
+  background: #f0fdf4;
+}
+.focus-task-row .task-action-complete:hover {
+  border-color: #4ade80;
+  color: #166534;
+  background: #dcfce7;
+}
+.focus-task-row.completed {
+  border-color: #b7e2db;
+  background: #f1fbf8;
+}
+.focus-task-row.completed .focus-task-copy strong {
+  color: #6f8589;
+  text-decoration: line-through;
 }
 .focus-task-row .focus-task-remove {
   border-color: #fecaca;
@@ -2227,7 +2255,31 @@ body.glacier-maximized .bottom-nav {
   gap: 6px;
 }
 .task-edit-actions button {
+  width: 38px;
+  display: grid;
+  place-items: center;
   min-height: 38px;
+  padding: 0;
+}
+.task-edit-actions .task-edit-save {
+  border-color: #86efac;
+  color: #15803d;
+  background: #f0fdf4;
+}
+.task-edit-actions .task-edit-save:hover:not(:disabled) {
+  border-color: #4ade80;
+  color: #166534;
+  background: #dcfce7;
+}
+.task-edit-actions .task-edit-cancel {
+  border-color: #fca5a5;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+.task-edit-actions .task-edit-cancel:hover {
+  border-color: #f87171;
+  color: #991b1b;
+  background: #fee2e2;
 }
 .focus-task-empty {
   margin: 0;
@@ -2575,6 +2627,16 @@ body.glacier-maximized .bottom-nav {
   background: #202441;
   color: var(--ink);
 }
+.dark-mode .completed-focus-tasks {
+  border-color: #393e62;
+}
+.dark-mode .focus-task-row.completed {
+  border-color: #3a665f;
+  background: #1e393f;
+}
+.dark-mode .focus-task-row.completed .focus-task-copy strong {
+  color: var(--muted);
+}
 .dark-mode .session-task-row {
   border-color: #383d63;
   background: #202441;
@@ -2615,6 +2677,16 @@ body.glacier-maximized .bottom-nav {
   color: #fecaca;
   background: #4a2635;
 }
+.dark-mode .focus-task-row .task-action-complete {
+  border-color: #326844;
+  color: #86efac;
+  background: #193b2b;
+}
+.dark-mode .focus-task-row .task-action-complete:hover {
+  border-color: #4ade80;
+  color: #bbf7d0;
+  background: #215238;
+}
 .dark-mode .focus-task-row button:hover {
   background: #2b2f54;
   color: var(--ink);
@@ -2627,6 +2699,16 @@ body.glacier-maximized .bottom-nav {
 .dark-mode .focus-task-edit {
   border-color: #5b5499;
   background: #242849;
+}
+.dark-mode .focus-task-edit .task-edit-save {
+  border-color: #326844;
+  color: #86efac;
+  background: #193b2b;
+}
+.dark-mode .focus-task-edit .task-edit-cancel {
+  border-color: #7f3a45;
+  color: #fecaca;
+  background: #4a2635;
 }
 .dark-mode .task-edit-details label > span {
   color: var(--muted);

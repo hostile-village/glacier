@@ -14,6 +14,11 @@ export interface WatcherStatus {
   batteryOptimizationExempt: boolean
 }
 
+export interface NotificationAccessStatus {
+  available: boolean
+  granted: boolean
+}
+
 export interface GlacierPlugin {
   getPlatformInfo(): Promise<PlatformInfo>
   getUsageStats(): Promise<UsageSummary>
@@ -25,6 +30,8 @@ export interface GlacierPlugin {
   openOverlaySettings(): Promise<{ opened: boolean }>
   openUsageAccessSettings(): Promise<{ opened: boolean }>
   requestBatteryOptimizationExemption(): Promise<{ opened: boolean }>
+  getNotificationAccess(): Promise<NotificationAccessStatus>
+  requestNotificationAccess(): Promise<NotificationAccessStatus>
   startFocusTimerNotification(options: {
     remainingMinutes: number
     totalMinutes: number
@@ -238,4 +245,21 @@ export async function requestBatteryOptimizationExemption(): Promise<boolean> {
   } catch {
     return false
   }
+}
+
+export async function getNotificationAccess(): Promise<NotificationAccessStatus> {
+  if (Capacitor.isNativePlatform()) return await Glacier.getNotificationAccess()
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { available: false, granted: false }
+  }
+  return { available: true, granted: Notification.permission === 'granted' }
+}
+
+export async function requestNotificationAccess(): Promise<NotificationAccessStatus> {
+  if (Capacitor.isNativePlatform()) return await Glacier.requestNotificationAccess()
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return { available: false, granted: false }
+  }
+  if (Notification.permission === 'default') await Notification.requestPermission()
+  return { available: true, granted: Notification.permission === 'granted' }
 }

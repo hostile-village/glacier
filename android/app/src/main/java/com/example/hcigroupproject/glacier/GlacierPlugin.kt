@@ -10,8 +10,10 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Process
+import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.getcapacitor.JSArray
@@ -43,6 +45,63 @@ class GlacierPlugin : Plugin() {
         result.put("sdkVersion", Build.VERSION.SDK_INT)
         result.put("model", Build.MODEL)
         call.resolve(result)
+    }
+
+    @PluginMethod
+    fun getNotificationAccess(call: PluginCall) {
+        call.resolve(notificationAccessStatus())
+    }
+
+    @PluginMethod
+    fun requestNotificationAccess(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("notifications", call, "notificationAccessPermissionCallback")
+            return
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled() &&
+            !openNotificationSettings()
+        ) {
+            call.reject("Could not open notification settings on this device.")
+            return
+        }
+        call.resolve(notificationAccessStatus())
+    }
+
+    @PermissionCallback
+    private fun notificationAccessPermissionCallback(call: PluginCall) {
+        call.resolve(notificationAccessStatus())
+    }
+
+    private fun notificationAccessStatus(): JSObject {
+        val permissionGranted =
+            Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+                getPermissionState("notifications") == PermissionState.GRANTED
+        val result = JSObject()
+        result.put("available", true)
+        result.put(
+            "granted",
+            permissionGranted && NotificationManagerCompat.from(context).areNotificationsEnabled()
+        )
+        return result
+    }
+
+    private fun openNotificationSettings(): Boolean {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+        } else {
+            Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.parse("package:${context.packageName}")
+            )
+        }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (intent.resolveActivity(context.packageManager) == null) return false
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     @PluginMethod
