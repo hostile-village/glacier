@@ -4,7 +4,7 @@ export const ONBOARDING_COMPLETED_STORAGE_KEY = 'glacier_onboarding_completed_v1
 export const ONBOARDING_ANSWERS_STORAGE_KEY = 'glacier_onboarding_answers_v1'
 
 export type OnboardingAnswers = {
-  focusGoal: string
+  batteryOptimizationOffRequested: boolean
 }
 
 export async function hasCompletedOnboarding(): Promise<boolean> {
@@ -17,22 +17,22 @@ export async function saveOnboardingAnswers(answers: OnboardingAnswers): Promise
 
 export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
   const raw = await getItem(ONBOARDING_ANSWERS_STORAGE_KEY)
-  if (!raw) return { focusGoal: '' }
+  if (!raw) return { batteryOptimizationOffRequested: false }
 
   try {
     const parsed: unknown = JSON.parse(raw)
-    if (
-      typeof parsed !== 'object' ||
-      parsed === null ||
-      Array.isArray(parsed) ||
-      !('focusGoal' in parsed) ||
-      typeof parsed.focusGoal !== 'string'
-    ) {
-      return { focusGoal: '' }
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return { batteryOptimizationOffRequested: false }
     }
-    return { focusGoal: parsed.focusGoal }
+    return {
+      batteryOptimizationOffRequested:
+        'batteryOptimizationOffRequested' in parsed &&
+        typeof parsed.batteryOptimizationOffRequested === 'boolean'
+          ? parsed.batteryOptimizationOffRequested
+          : false,
+    }
   } catch {
-    return { focusGoal: '' }
+    return { batteryOptimizationOffRequested: false }
   }
 }
 

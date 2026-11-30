@@ -25,20 +25,32 @@ describe('onboarding storage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('stores the focus goal and reads it back', async () => {
-    await saveOnboardingAnswers({ focusGoal: 'Finish my course project' })
+  it('stores the battery optimization preference and reads it back', async () => {
+    await saveOnboardingAnswers({ batteryOptimizationOffRequested: true })
 
     await expect(loadOnboardingAnswers()).resolves.toEqual({
-      focusGoal: 'Finish my course project',
+      batteryOptimizationOffRequested: true,
     })
     expect(store.get(ONBOARDING_ANSWERS_STORAGE_KEY)).toBe(
-      '{"focusGoal":"Finish my course project"}',
+      '{"batteryOptimizationOffRequested":true}',
     )
   })
 
-  it('defaults malformed or missing answers to an empty goal', async () => {
+  it('defaults malformed or missing answers to empty answers', async () => {
     store.set(ONBOARDING_ANSWERS_STORAGE_KEY, 'not json')
-    await expect(loadOnboardingAnswers()).resolves.toEqual({ focusGoal: '' })
+    await expect(loadOnboardingAnswers()).resolves.toEqual({
+      batteryOptimizationOffRequested: false,
+    })
+  })
+
+  it('keeps old saved answers compatible', async () => {
+    store.set(
+      ONBOARDING_ANSWERS_STORAGE_KEY,
+      '{"focusGoal":"Finish my course project","batteryOptimizationOffRequested":true}',
+    )
+    await expect(loadOnboardingAnswers()).resolves.toEqual({
+      batteryOptimizationOffRequested: true,
+    })
   })
 
   it('tracks completion separately and defaults to incomplete', async () => {

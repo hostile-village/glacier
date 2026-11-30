@@ -441,21 +441,31 @@ const sessionTaskScheduleLabel = (task: ScheduledFocusTask) =>
 
 function FocusPage({
   focusTasks,
+  completedTasks,
   nextTaskId,
   onFocusTasksChange,
   onNextTaskIdChange,
   onSessionChange,
   onTaskToggle,
+  onDailyTaskToggle,
+  rewardStatus,
+  rewardError,
+  onRetryReward,
   onOpenAppLimits,
   sessionActive,
   sessionLengthMinutes,
 }: {
   focusTasks: FocusTask[]
+  completedTasks: Set<number>
   nextTaskId: number
   onFocusTasksChange: Dispatch<SetStateAction<FocusTask[]>>
   onNextTaskIdChange: Dispatch<SetStateAction<number>>
   onSessionChange: (active: boolean) => void
   onTaskToggle: (taskId: number, completed: boolean) => void
+  onDailyTaskToggle: (taskNumber: number) => void
+  rewardStatus: 'idle' | 'pending' | 'rejected' | 'approved' | 'error'
+  rewardError: string | null
+  onRetryReward: () => void
   onOpenAppLimits: () => void
   sessionActive: boolean
   sessionLengthMinutes: number
@@ -467,6 +477,7 @@ function FocusPage({
   const [editingTaskTitle, setEditingTaskTitle] = useState('')
   const [editingTaskEstimate, setEditingTaskEstimate] = useState('')
   const [editingTaskDueDate, setEditingTaskDueDate] = useState('')
+  const [taskToRemove, setTaskToRemove] = useState<FocusTask | null>(null)
   const [isSessionActive, setIsSessionActive] = useState(sessionActive)
   const [sessionTasks, setSessionTasks] = useState<ScheduledFocusTask[]>([])
   const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
@@ -779,10 +790,9 @@ function FocusPage({
                         Edit
                       </button>
                       <button
-                        onClick={() =>
-                          onFocusTasksChange((tasks) => tasks.filter((item) => item.id !== task.id))
-                        }
+                        onClick={() => setTaskToRemove(task)}
                         type="button"
+                        className="focus-task-remove"
                       >
                         Remove
                       </button>
@@ -791,6 +801,18 @@ function FocusPage({
                 ),
               )
             )}
+          </div>
+          <div className="mt-6 border-t border-[var(--line)] pt-6">
+            <h4 className="mb-4 font-[Manrope] text-base font-extrabold text-[var(--ink)]">
+              Daily reward
+            </h4>
+            <TaskChecklist
+              completedTasks={completedTasks}
+              onToggleTask={onDailyTaskToggle}
+              rewardStatus={rewardStatus}
+              rewardError={rewardError}
+              onRetryReward={onRetryReward}
+            />
           </div>
         </section>
         <p className="col-span-full flex flex-wrap items-center justify-center gap-2 text-center text-[11px] font-semibold text-[var(--muted)]">
@@ -804,6 +826,59 @@ function FocusPage({
           </button>
         </p>
       </div>
+      {taskToRemove &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[140] grid place-items-center bg-[#102d3b]/45 p-4 backdrop-blur-sm"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setTaskToRemove(null)
+            }}
+            role="presentation"
+          >
+            <section
+              aria-describedby="remove-focus-task-description"
+              aria-labelledby="remove-focus-task-title"
+              aria-modal="true"
+              className="w-full max-w-sm rounded-[28px] border border-white/80 bg-[var(--card)] p-6 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)]"
+              role="dialog"
+            >
+              <h2
+                className="font-[Manrope] text-xl font-extrabold tracking-[-.03em]"
+                id="remove-focus-task-title"
+              >
+                Are you sure?
+              </h2>
+              <p
+                className="mt-2 break-words text-sm text-[var(--muted)]"
+                id="remove-focus-task-description"
+              >
+                Remove “{taskToRemove.title}” from your focus tasks?
+              </p>
+              <div className="mt-6 flex justify-end gap-2">
+                <button
+                  className="rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-bold text-[var(--muted)]"
+                  onClick={() => setTaskToRemove(null)}
+                  type="button"
+                >
+                  Cancel
+                </button>
+                <button
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm font-bold text-red-700"
+                  onClick={() => {
+                    onFocusTasksChange((tasks) =>
+                      tasks.filter((item) => item.id !== taskToRemove.id),
+                    )
+                    setTaskToRemove(null)
+                  }}
+                  type="button"
+                >
+                  Remove task
+                </button>
+              </div>
+            </section>
+          </div>,
+          document.body,
+        )}
     </section>
   )
 }
@@ -2011,7 +2086,6 @@ export default function App({
   const hasLoadedLocalState = useRef(false)
   const [activeNav, setActiveNav] = useState('Home')
   const [challengeStarted, setChallengeStarted] = useState(false)
-  const [rewardsOpen, setRewardsOpen] = useState(false)
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
   const [penguins, setPenguins] = useState<CollectionPenguin[]>(MY_PENGUIN_COLLECTION)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -2404,6 +2478,7 @@ export default function App({
         <div className={activeNav === 'Focus' ? 'block' : 'hidden'}>
           <FocusPage
             focusTasks={focusTasks}
+            completedTasks={completedTasks}
             nextTaskId={nextTaskId}
             onFocusTasksChange={setFocusTasks}
             onNextTaskIdChange={setNextTaskId}
@@ -2421,6 +2496,10 @@ export default function App({
                 return next
               })
             }}
+            onDailyTaskToggle={toggleTask}
+            rewardStatus={taskRewardStatus}
+            rewardError={taskRewardError}
+            onRetryReward={retryTaskReward}
             onOpenAppLimits={() => {
               setActiveNav('Home')
               setOpenEditorRequest((request) => request + 1)
@@ -2472,82 +2551,6 @@ export default function App({
               </div>
             </section>
 
-            <section className="quick-actions" aria-label="Quick actions">
-              {[
-                [
-                  'check',
-                  'Tasks for today',
-                  `${Math.max(TOTAL_DAILY_TASKS - completedTasks.size, 0)} ready`,
-                ],
-              ].map(([icon, title, caption]) => (
-                <button
-                  className="quick-card quick-card-grid"
-                  key={title}
-                  onClick={() => {
-                    if (title === 'Tasks for today') {
-                      setRewardsOpen(true)
-                    }
-                  }}
-                  aria-expanded={title === 'Tasks for today' ? rewardsOpen : undefined}
-                  aria-haspopup={title === 'Tasks for today' ? 'dialog' : undefined}
-                >
-                  <span className="quick-icon">
-                    <Icon name={icon as IconName} size={27} />
-                  </span>
-                  <span>
-                    <strong>{title}</strong>
-                    <small>{caption}</small>
-                  </span>
-                  <Icon name="chevron" size={15} />
-                </button>
-              ))}
-            </section>
-
-            {rewardsOpen &&
-              createPortal(
-                <div
-                  className={`fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-[#102d3b]/35 p-5 backdrop-blur-sm ${darkMode ? 'dark-mode' : ''}`}
-                  onMouseDown={(event) => {
-                    if (event.target === event.currentTarget) setRewardsOpen(false)
-                  }}
-                  role="presentation"
-                >
-                  <section
-                    aria-labelledby="rewards-title"
-                    aria-modal="true"
-                    className={`relative flex max-h-[calc(100dvh-2.5rem)] min-h-[min(480px,70vh)] min-w-0 w-full max-w-2xl flex-col rounded-[36px] border ${darkMode ? 'border-[var(--line)]' : 'border-white/80'} bg-[var(--card)] p-7 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)] after:absolute after:-bottom-5 after:left-16 after:size-12 after:rotate-45 after:rounded-br-xl after:bg-[var(--card)] sm:p-10`}
-                    role="dialog"
-                  >
-                    <div className="relative z-10 flex shrink-0 items-center justify-between gap-5 border-b border-[var(--line)] pb-5">
-                      <h2
-                        className="font-[Manrope] text-3xl font-extrabold tracking-[-.04em]"
-                        id="rewards-title"
-                      >
-                        Current Tasks
-                      </h2>
-                      <button
-                        aria-label="Close Current Tasks"
-                        className="grid size-11 place-items-center rounded-2xl border border-[var(--line)] bg-[var(--ice)] text-xl text-[var(--muted)] transition hover:scale-105 hover:text-[var(--ink)]"
-                        onClick={() => setRewardsOpen(false)}
-                        type="button"
-                      >
-                        ×
-                      </button>
-                    </div>
-                    <div className="relative z-10 mt-6 min-h-0 flex-1 overflow-y-auto overscroll-contain">
-                      <TaskChecklist
-                        completedTasks={completedTasks}
-                        onToggleTask={toggleTask}
-                        rewardStatus={taskRewardStatus}
-                        rewardError={taskRewardError}
-                        onRetryReward={retryTaskReward}
-                      />
-                    </div>
-                  </section>
-                </div>,
-                document.body,
-              )}
-
             <div className="content-grid">
               <section className="panel streak-panel">
                 <div className="panel-heading">
@@ -2582,9 +2585,7 @@ export default function App({
           onResolve={() => {
             setVerificationOpen(false)
             setVerificationStage('request')
-            setNotifications((current) =>
-              current.filter((item) => item.type !== 'verification'),
-            )
+            setNotifications((current) => current.filter((item) => item.type !== 'verification'))
           }}
         />
       )}

@@ -2191,6 +2191,16 @@ body.glacier-maximized .bottom-nav {
   font-size: 11px;
   font-weight: 800;
 }
+.focus-task-row .focus-task-remove {
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+.focus-task-row .focus-task-remove:hover {
+  border-color: #fca5a5;
+  background: #fee2e2;
+  color: #991b1b;
+}
 .focus-task-edit {
   display: grid;
   gap: 10px;
@@ -2611,9 +2621,19 @@ body.glacier-maximized .bottom-nav {
   border-color: #3d426a;
   color: #c2bfe0;
 }
+.dark-mode .focus-task-row .focus-task-remove {
+  border-color: #7f3a45;
+  color: #fecaca;
+  background: #4a2635;
+}
 .dark-mode .focus-task-row button:hover {
   background: #2b2f54;
   color: var(--ink);
+}
+.dark-mode .focus-task-row .focus-task-remove:hover {
+  border-color: #a94b58;
+  background: #5b2b3a;
+  color: #fee2e2;
 }
 .dark-mode .focus-task-edit {
   border-color: #5b5499;

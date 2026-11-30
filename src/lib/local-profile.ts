@@ -1,5 +1,5 @@
 import type { FriendView, SocialData, SocialUser } from '@/lib/social-types'
-import { getItem, setItem } from '@/lib/storage'
+import { getItem, setItem, setItemStrict } from '@/lib/storage'
 
 export type FocusTask = {
   id: number
@@ -222,4 +222,8 @@ export async function saveLocalUserState(state: LocalUserState): Promise<void> {
   } catch {
     // Ignore storage access errors
   }
+}
+
+export async function saveLocalUserStateStrict(state: LocalUserState): Promise<void> {
+  await setItemStrict(LOCAL_USER_STORAGE_KEY, JSON.stringify(state))
 }
