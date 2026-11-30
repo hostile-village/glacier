@@ -20,8 +20,7 @@ const avatarColors: Record<string, string> = {
 }
 
 const studyLengthPresets = [15, 30, 45, 60, 75, 90, 105, 120]
-const pausableApps = ['Instagram', 'TikTok', 'X', 'Discord', 'Reddit', 'Snapchat']
-const DEFAULT_PAUSE_SECONDS = 2
+const DEFAULT_PAUSE_SECONDS = 20
 const PAUSE_SECONDS_STORAGE_KEY = 'glacier_pause_seconds'
 
 function Avatar({ user, small = false }: { user: SocialUser; small?: boolean }) {
@@ -49,7 +48,9 @@ export function WeeklyLeaderboard({ data }: { data: SocialData }) {
       <div className="mb-4 flex items-end justify-between border-b border-[var(--line)] pb-4">
         <div>
           <span className="eyebrow">Weekly leaderboard</span>
-          <h3 className="mt-1 font-[Manrope] text-lg font-extrabold">Your focus circle</h3>
+          <h3 className="mt-1 font-[Manrope] text-lg font-extrabold">
+            Your focus circle (dummy data)
+          </h3>
         </div>
         <span className="text-[10px] text-[var(--muted)]">{data.friends.length} friends</span>
       </div>
@@ -99,19 +100,15 @@ export function SettingsPage({
   dailyStudyHours,
   data,
   onDailyStudyHoursChange,
-  onPausedAppsChange,
   onProfileChange,
   onStudyLengthChange,
-  pausedApps,
   studyLengthMinutes,
 }: {
   dailyStudyHours: number
   data: SocialData
   onDailyStudyHoursChange: (hours: number) => void
-  onPausedAppsChange: (apps: Set<string>) => void
   onProfileChange: (updates: Partial<Pick<SocialUser, 'name' | 'username' | 'avatarColor'>>) => void
   onStudyLengthChange: (minutes: number) => void
-  pausedApps: Set<string>
   studyLengthMinutes: number
 }) {
   const [message, setMessage] = useState('')
@@ -320,41 +317,6 @@ export function SettingsPage({
                   </button>
                 </span>
               </label>
-            </div>
-          </section>
-          <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
-            <div className="mb-4">
-              <span className="eyebrow">Focus protection</span>
-              <h3 className="mt-1 font-[Manrope] text-base font-extrabold">
-                Pause apps during Focus
-              </h3>
-            </div>
-            <div className="grid grid-cols-2 gap-2">
-              {pausableApps.map((app) => {
-                const selected = pausedApps.has(app)
-                return (
-                  <label
-                    className={`pause-app-option flex cursor-pointer items-center gap-2 rounded-xl border px-3 py-2.5 text-[10px] font-bold ${selected ? 'selected border-cyan-300 bg-cyan-50 text-cyan-800' : 'border-[var(--line)] bg-[var(--ice)] text-[var(--muted)]'}`}
-                    key={app}
-                  >
-                    <input
-                      checked={selected}
-                      className="size-3.5 accent-cyan-600"
-                      onChange={() =>
-                        onPausedAppsChange(
-                          new Set(
-                            selected
-                              ? [...pausedApps].filter((name) => name !== app)
-                              : [...pausedApps, app],
-                          ),
-                        )
-                      }
-                      type="checkbox"
-                    />
-                    {app}
-                  </label>
-                )
-              })}
             </div>
           </section>
           <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">

@@ -13,7 +13,11 @@ import {
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { SettingsPage, WeeklyLeaderboard } from './SettingsPage'
-import { IcebergFullscreen, MY_PENGUIN_COLLECTION } from './IcebergFullscreen'
+import {
+  IcebergFullscreen,
+  MY_PENGUIN_COLLECTION,
+  type CollectionPenguin,
+} from './IcebergFullscreen'
 import { NotificationsPopover, type AppNotification } from './NotificationsPopover'
 import { ThreeGlacierScene } from './ThreeGlacierScene'
 import {
@@ -25,13 +29,37 @@ import {
 } from '@/lib/local-profile'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
+import { loadPenguinCollection } from '@/lib/penguins'
 import {
   MAX_APP_LIMIT_MINUTES,
   MIN_APP_LIMIT_MINUTES,
   clampLimitMinutes,
   loadAppLimits,
+  loadFocusPauseApps,
   saveAppLimits,
+  saveFocusPauseApps,
+  setFocusSessionActive,
 } from '@/lib/storage'
+import {
+  LimitRequestError,
+  NETWORK_ERROR_MESSAGE,
+  checkLimitRequestStatus,
+  checkFocusPauseRequestStatus,
+  createLimitRequestMessage,
+  createFocusPauseRequestMessage,
+  formatLimitTarget,
+  isWeakenedLimit,
+  loadPendingLimitRequests,
+  loadPendingFocusPauseRequests,
+  savePendingLimitRequests,
+  savePendingFocusPauseRequests,
+  submitLimitRequest,
+  submitFocusPauseRequest,
+  type PendingFocusPauseRequest,
+  type PendingFocusPauseRequests,
+  type PendingLimitRequest,
+  type PendingLimitRequests,
+} from '@/lib/app-limit-accountability'
 import { getAppCatalog, getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
 import { EMPTY_WHITELIST, isWhitelisted, toWhitelist, type Whitelist } from '@/lib/whitelist'
 import {
@@ -541,7 +569,8 @@ function FocusPage({
   onNextTaskIdChange,
   onSessionChange,
   onTaskToggle,
-  pausedApps,
+  onOpenAppLimits,
+  sessionActive,
   sessionLengthMinutes,
 }: {
   focusTasks: FocusTask[]
@@ -550,7 +579,8 @@ function FocusPage({
   onNextTaskIdChange: Dispatch<SetStateAction<number>>
   onSessionChange: (active: boolean) => void
   onTaskToggle: (taskId: number, completed: boolean) => void
-  pausedApps: Set<string>
+  onOpenAppLimits: () => void
+  sessionActive: boolean
   sessionLengthMinutes: number
 }) {
   const [secondsLeft, setSecondsLeft] = useState(25 * 60)
@@ -560,8 +590,7 @@ function FocusPage({
   const [editingTaskTitle, setEditingTaskTitle] = useState('')
   const [editingTaskEstimate, setEditingTaskEstimate] = useState('')
   const [editingTaskDueDate, setEditingTaskDueDate] = useState('')
-  const [reportView, setReportView] = useState<'Daily' | 'Weekly'>('Weekly')
-  const [isSessionActive, setIsSessionActive] = useState(false)
+  const [isSessionActive, setIsSessionActive] = useState(sessionActive)
   const [sessionTasks, setSessionTasks] = useState<ScheduledFocusTask[]>([])
   const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
   const [progressedSessionTasks, setProgressedSessionTasks] = useState<Set<number>>(() => new Set())
@@ -579,6 +608,13 @@ function FocusPage({
     setProgressedSessionTasks(new Set())
     onSessionChange(false)
   }
+
+  useEffect(() => {
+    if (sessionActive) {
+      setIsSessionActive(true)
+      setIsRunning(true)
+    }
+  }, [sessionActive])
 
   useEffect(() => {
     if (!isSessionActive || !isRunning) return
@@ -680,16 +716,6 @@ function FocusPage({
   }
 
   const formattedTime = `${String(Math.floor(secondsLeft / 60)).padStart(2, '0')}:${String(secondsLeft % 60).padStart(2, '0')}`
-  const weeklyData = [
-    { day: 'Mon', minutes: 82 },
-    { day: 'Tue', minutes: 50 },
-    { day: 'Wed', minutes: 96 },
-    { day: 'Thu', minutes: 65 },
-    { day: 'Fri', minutes: 112 },
-    { day: 'Sat', minutes: 38 },
-    { day: 'Sun', minutes: 74 },
-  ]
-
   return (
     <section className="focus-page">
       <div className="focus-heading">
@@ -741,11 +767,6 @@ function FocusPage({
                   </small>
                 </div>
               </div>
-              {pausedApps.size > 0 && (
-                <p className="text-center text-[10px] text-cyan-100">
-                  {pausedApps.size} apps paused for focus
-                </p>
-              )}
             </div>
           </section>
         )}
@@ -895,54 +916,17 @@ function FocusPage({
             )}
           </div>
         </section>
+        <p className="col-span-full flex flex-wrap items-center justify-center gap-2 text-center text-[11px] font-semibold text-[var(--muted)]">
+          Choose which apps to pause during Focus.
+          <button
+            className="font-[Manrope] font-extrabold text-cyan-700 underline decoration-cyan-400/60 underline-offset-2"
+            onClick={onOpenAppLimits}
+            type="button"
+          >
+            Edit app limits
+          </button>
+        </p>
       </div>
-
-      {!isSessionActive && (
-        <section className="focus-report">
-          <div className="report-heading">
-            <div>
-              <h3>Focus report</h3>
-            </div>
-            <div className="report-tabs">
-              {(['Daily', 'Weekly'] as const).map((view) => (
-                <button
-                  type="button"
-                  className={reportView === view ? 'active' : ''}
-                  onClick={() => setReportView(view)}
-                  key={view}
-                >
-                  {view}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="report-content">
-            <div className="report-summary">
-              <span>{reportView === 'Weekly' ? 'This week' : 'Today'}</span>
-              <strong>{reportView === 'Weekly' ? '8h 37m' : '1h 14m'}</strong>
-              <p>
-                <b>↑ 18%</b> {reportView === 'Weekly' ? 'from last week' : 'from your baseline'}
-              </p>
-            </div>
-            <div className="focus-chart" aria-label={`${reportView} focus time chart`}>
-              {(reportView === 'Weekly'
-                ? weeklyData
-                : weeklyData
-                    .slice(0, 5)
-                    .map((item, index) => ({ day: `${9 + index * 2}:00`, minutes: item.minutes }))
-              ).map((item) => (
-                <div className="focus-chart-column" key={item.day}>
-                  <span className="chart-value">{item.minutes}m</span>
-                  <div>
-                    <i style={{ height: `${Math.max(18, (item.minutes / 112) * 100)}%` }} />
-                  </div>
-                  <small>{item.day}</small>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-      )}
     </section>
   )
 }
@@ -964,13 +948,32 @@ function formatLimitDuration(minutes: number | null) {
   return `${hours}h ${mins}m`
 }
 
-function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: Whitelist }) {
+function UsageContent({
+  darkMode,
+  whitelist,
+  openEditorRequest,
+}: {
+  darkMode: boolean
+  whitelist: Whitelist
+  openEditorRequest: number
+}) {
   const [isUsageExpanded, setIsUsageExpanded] = useState(false)
   const [limitsModalOpen, setLimitsModalOpen] = useState(false)
   const [limitSearchQuery, setLimitSearchQuery] = useState('')
   const [selectedLimitPackage, setSelectedLimitPackage] = useState<string | null>(null)
+  const [draftLimit, setDraftLimit] = useState<{
+    packageName: string
+    minutes: number | null
+  } | null>(null)
   const [catalog, setCatalog] = useState<CatalogApp[]>([])
   const [appLimits, setAppLimits] = useState<Record<string, number | null>>({})
+  const [pendingLimitRequests, setPendingLimitRequests] = useState<PendingLimitRequests>({})
+  const [focusPauseApps, setFocusPauseApps] = useState<Record<string, boolean>>({})
+  const [pendingFocusPauseRequests, setPendingFocusPauseRequests] =
+    useState<PendingFocusPauseRequests>({})
+  const [toast, setToast] = useState<{ message: string; tone: 'success' | 'error' } | null>(null)
+  const toastTimerRef = useRef<number | null>(null)
+  const lastManualStatusCheckRef = useRef(0)
   const [capNative, setCapNative] = useState(false)
   const [summary, setSummary] = useState<UsageSummary | null>(null)
 
@@ -979,21 +982,36 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
   }, [])
 
   // Hydrate the persisted limits and the native app catalog once on mount.
-  // Limits auto-save on every edit (decision 10) and are re-read here so the
-  // editor always starts from what's actually stored; the catalog is the
-  // device's launcher list (decision 13).
+  // The editor starts from what's stored; the catalog is the device's launcher
+  // list (decision 13).
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      const [limits, apps] = await Promise.all([loadAppLimits(), getAppCatalog()])
+      const [limits, apps, pendingRequests, pauseApps, pendingPauseRequests] = await Promise.all([
+        loadAppLimits(),
+        getAppCatalog(),
+        loadPendingLimitRequests(),
+        loadFocusPauseApps(),
+        loadPendingFocusPauseRequests(),
+      ])
       if (cancelled) return
       setAppLimits(limits)
       setCatalog(apps)
+      setPendingLimitRequests(pendingRequests)
+      setFocusPauseApps(pauseApps)
+      setPendingFocusPauseRequests(pendingPauseRequests)
     })()
     return () => {
       cancelled = true
     }
   }, [])
+
+  useEffect(() => {
+    if (openEditorRequest > 0) {
+      setIsUsageExpanded(true)
+      setLimitsModalOpen(true)
+    }
+  }, [openEditorRequest])
 
   useEffect(() => {
     if (!capNative) return
@@ -1024,19 +1042,234 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
   const displayTotalMinutes = summary?.totalMinutes ?? 0
   const moreCount = Math.max(0, totalAppCount - TOP_ROWS)
 
+  const showToast = (message: string, tone: 'success' | 'error') => {
+    setToast({ message, tone })
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    toastTimerRef.current = window.setTimeout(() => setToast(null), 4000)
+  }
+
   const updateAppLimit = (packageName: string, nextMinutes: number | null) => {
+    if (pendingLimitRequests[packageName]) return
+    setDraftLimit({
+      packageName,
+      minutes: nextMinutes === null ? null : clampLimitMinutes(nextMinutes),
+    })
+  }
+
+  const applyAppLimit = (packageName: string, nextMinutes: number | null) => {
+    if (pendingLimitRequests[packageName]) return
+    const currentMinutes = appLimits[packageName] ?? null
     const next = {
       ...appLimits,
-      [packageName]: nextMinutes === null ? null : clampLimitMinutes(nextMinutes),
+      [packageName]: nextMinutes,
     }
-    setAppLimits(next)
-    // Auto-save the whole map on every editor change (decision 10) — there
-    // is no Save button and no "preview-only" copy anymore.
-    void saveAppLimits(next)
+    const target = next[packageName]
+
+    if (!isWeakenedLimit(currentMinutes, target)) {
+      setAppLimits(next)
+      void saveAppLimits(next)
+      return
+    }
+
+    const app = catalog.find((item) => item.packageName === packageName)
+    const request: PendingLimitRequest = {
+      packageName,
+      appName: app?.label ?? packageName,
+      currentLimit: currentMinutes,
+      targetLimit: target,
+      message: createLimitRequestMessage(app?.label ?? packageName, currentMinutes, target),
+      submittedAt: Date.now(),
+      lastStatusError: null,
+    }
+
+    void submitLimitRequest(request)
+      .then(() => {
+        setPendingLimitRequests((previous) => {
+          const updated = { ...previous, [packageName]: request }
+          void savePendingLimitRequests(updated)
+          return updated
+        })
+        showToast('Request submitted. Pending admin approval.', 'success')
+      })
+      .catch((error: unknown) => {
+        if (error instanceof LimitRequestError) {
+          showToast(`${error.code} — ${error.message}`, 'error')
+        } else {
+          showToast(`NETWORK_ERROR — ${NETWORK_ERROR_MESSAGE}`, 'error')
+        }
+      })
   }
+
+  const updateFocusPause = (packageName: string, enabled: boolean) => {
+    if (pendingFocusPauseRequests[packageName]) return
+    if (enabled) {
+      const next = { ...focusPauseApps, [packageName]: true }
+      setFocusPauseApps(next)
+      void saveFocusPauseApps(next)
+      return
+    }
+    if (!focusPauseApps[packageName]) return
+
+    const app = catalog.find((item) => item.packageName === packageName)
+    const request: PendingFocusPauseRequest = {
+      packageName,
+      appName: app?.label ?? packageName,
+      requestType: 'focus_pause',
+      currentPauseEnabled: true,
+      targetPauseEnabled: false,
+      message: createFocusPauseRequestMessage(app?.label ?? packageName),
+      submittedAt: Date.now(),
+      lastStatusError: null,
+    }
+    void submitFocusPauseRequest(request)
+      .then(() => {
+        setPendingFocusPauseRequests((previous) => {
+          const updated = { ...previous, [packageName]: request }
+          void savePendingFocusPauseRequests(updated)
+          return updated
+        })
+        showToast('Focus-pause disable request submitted. Pending approval.', 'success')
+      })
+      .catch((error: unknown) => {
+        if (error instanceof LimitRequestError) {
+          showToast(`${error.code} — ${error.message}`, 'error')
+        } else {
+          showToast(`NETWORK_ERROR — ${NETWORK_ERROR_MESSAGE}`, 'error')
+        }
+      })
+  }
+
+  const commitSelectedLimit = () => {
+    if (selectedLimitPackage && draftLimit?.packageName === selectedLimitPackage) {
+      applyAppLimit(selectedLimitPackage, draftLimit.minutes)
+    }
+    setDraftLimit(null)
+    setSelectedLimitPackage(null)
+  }
+
+  const pollPendingRequests = async (manual = false) => {
+    if (manual) {
+      const now = Date.now()
+      if (now - lastManualStatusCheckRef.current < 1000) return
+      lastManualStatusCheckRef.current = now
+    }
+    if (Object.keys(pendingLimitRequests).length === 0) return
+
+    const entries = await Promise.all(
+      Object.values(pendingLimitRequests).map(async (request) => ({
+        request,
+        result: await checkLimitRequestStatus(request),
+      })),
+    )
+    const nextRequests = { ...pendingLimitRequests }
+    let approvedCount = 0
+    let rejectedCount = 0
+
+    for (const { request, result } of entries) {
+      if (result.status === 'approved') {
+        delete nextRequests[request.packageName]
+        approvedCount += 1
+        setAppLimits((previous) => {
+          const updated = { ...previous, [request.packageName]: request.targetLimit }
+          void saveAppLimits(updated)
+          return updated
+        })
+      } else if (result.status === 'rejected') {
+        delete nextRequests[request.packageName]
+        rejectedCount += 1
+      } else {
+        nextRequests[request.packageName] = {
+          ...request,
+          lastStatusError: result.errorCode ?? null,
+        }
+      }
+    }
+
+    if (JSON.stringify(nextRequests) !== JSON.stringify(pendingLimitRequests)) {
+      setPendingLimitRequests(nextRequests)
+      void savePendingLimitRequests(nextRequests)
+    }
+    if (approvedCount > 0) showToast('Limit approved and applied.', 'success')
+    if (rejectedCount > 0) showToast('Limit change rejected. The old limit remains.', 'error')
+  }
+
+  const pollPendingFocusPauseRequests = async (manual = false) => {
+    if (manual) {
+      const now = Date.now()
+      if (now - lastManualStatusCheckRef.current < 1000) return
+      lastManualStatusCheckRef.current = now
+    }
+    if (Object.keys(pendingFocusPauseRequests).length === 0) return
+
+    const entries = await Promise.all(
+      Object.values(pendingFocusPauseRequests).map(async (request) => ({
+        request,
+        result: await checkFocusPauseRequestStatus(request),
+      })),
+    )
+    const nextRequests = { ...pendingFocusPauseRequests }
+    let approvedCount = 0
+    let rejectedCount = 0
+
+    for (const { request, result } of entries) {
+      if (result.status === 'approved') {
+        delete nextRequests[request.packageName]
+        approvedCount += 1
+        setFocusPauseApps((previous) => {
+          const updated = { ...previous, [request.packageName]: false }
+          void saveFocusPauseApps(updated)
+          return updated
+        })
+      } else if (result.status === 'rejected') {
+        delete nextRequests[request.packageName]
+        rejectedCount += 1
+      } else {
+        nextRequests[request.packageName] = {
+          ...request,
+          lastStatusError: result.errorCode ?? null,
+        }
+      }
+    }
+
+    if (JSON.stringify(nextRequests) !== JSON.stringify(pendingFocusPauseRequests)) {
+      setPendingFocusPauseRequests(nextRequests)
+      void savePendingFocusPauseRequests(nextRequests)
+    }
+    if (approvedCount > 0) showToast('Focus-pause disable approved and applied.', 'success')
+    if (rejectedCount > 0) {
+      showToast('Focus-pause disable rejected. Pausing remains ON.', 'error')
+    }
+  }
+
+  useEffect(() => {
+    if (Object.keys(pendingLimitRequests).length === 0) return
+    void pollPendingRequests()
+    const interval = window.setInterval(() => void pollPendingRequests(), 15000)
+    return () => window.clearInterval(interval)
+  }, [pendingLimitRequests])
+
+  useEffect(() => {
+    if (Object.keys(pendingFocusPauseRequests).length === 0) return
+    void pollPendingFocusPauseRequests()
+    const interval = window.setInterval(() => void pollPendingFocusPauseRequests(), 15000)
+    return () => window.clearInterval(interval)
+  }, [pendingFocusPauseRequests])
+
+  useEffect(() => {
+    const app = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) {
+        void pollPendingRequests()
+        void pollPendingFocusPauseRequests()
+      }
+    })
+    return () => {
+      app?.then((listener) => listener.remove())
+    }
+  }, [pendingLimitRequests])
 
   const closeLimitsModal = () => {
     setLimitsModalOpen(false)
+    setDraftLimit(null)
     setSelectedLimitPackage(null)
   }
 
@@ -1315,22 +1548,22 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
             <section
               aria-labelledby="edit-limits-title"
               aria-modal="true"
-              className={`flex max-h-[85vh] w-full max-w-xl flex-col overflow-hidden rounded-[30px] border ${darkMode ? 'border-[var(--line)]' : 'border-white/80'} bg-[var(--card)] text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)]`}
+              className={`flex max-h-[85vh] w-full min-w-0 max-w-xl flex-col overflow-hidden rounded-[30px] border ${darkMode ? 'border-[var(--line)]' : 'border-white/80'} bg-[var(--card)] text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)]`}
               role="dialog"
             >
-              <div className="flex items-start justify-between gap-4 border-b border-[var(--line)] px-6 py-5">
-                <div>
+              <div className="flex items-start justify-between gap-3 border-b border-[var(--line)] px-4 py-5 sm:gap-4 sm:px-6">
+                <div className="min-w-0">
                   <span className="eyebrow">Daily app limits</span>
                   <h2
-                    className="mt-1 font-[Manrope] text-2xl font-extrabold tracking-[-.03em]"
+                    className="mt-1 break-words font-[Manrope] text-2xl font-extrabold tracking-[-.03em]"
                     id="edit-limits-title"
                   >
                     {selectedLimitApp ? selectedLimitApp.label : 'Edit app limits'}
                   </h2>
-                  <p className="mt-1 text-xs text-[var(--muted)]">
+                  <p className="mt-1 break-words text-xs text-[var(--muted)]">
                     {selectedLimitApp
-                      ? 'Adjust this app’s daily limit. Changes save automatically.'
-                      : 'Search and pick an app to edit its daily limit. Changes save automatically.'}
+                      ? 'Adjust this app’s daily limit, then press Done or Back to apply it.'
+                      : 'Search and pick an app to edit its daily limit.'}
                   </p>
                 </div>
                 <button
@@ -1345,19 +1578,23 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
 
               {selectedLimitApp ? (
                 (() => {
-                  const limit = appLimits[selectedLimitApp.packageName] ?? null
+                  const limit =
+                    draftLimit?.packageName === selectedLimitApp.packageName
+                      ? draftLimit.minutes
+                      : (appLimits[selectedLimitApp.packageName] ?? null)
                   const isLimited = limit !== null
+                  const pending = pendingLimitRequests[selectedLimitApp.packageName] ?? null
                   return (
-                    <div className="grid gap-5 px-6 py-5">
+                    <div className="grid min-w-0 gap-5 px-4 py-5 sm:px-6">
                       <button
                         className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[11px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
-                        onClick={() => setSelectedLimitPackage(null)}
+                        onClick={commitSelectedLimit}
                         type="button"
                       >
-                        ← All apps
+                        ← Back to all apps
                       </button>
 
-                      <div className="flex items-center gap-3.5 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-4">
+                      <div className="flex min-w-0 flex-wrap items-center gap-3.5 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-3.5 sm:p-4">
                         <span
                           className="grid size-12 shrink-0 place-items-center rounded-2xl font-[Manrope] text-sm font-extrabold text-white"
                           style={{ background: colorForPackage(selectedLimitApp.packageName) }}
@@ -1368,11 +1605,42 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                           <strong className="block truncate font-[Manrope] text-base font-extrabold">
                             {selectedLimitApp.label}
                           </strong>
-                          <span className="text-xs text-[var(--muted)]">
-                            <code>{selectedLimitApp.packageName}</code>
+                          <span className="block break-all text-xs text-[var(--muted)]">
+                            <code className="break-all">{selectedLimitApp.packageName}</code>
                           </span>
                         </div>
-                        {isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
+                        {pending ? (
+                          <div className="grid w-full min-w-0 gap-3 rounded-2xl border border-amber-300/70 bg-amber-50 px-4 py-4 text-[var(--ink)]">
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <span className="font-[Manrope] text-sm font-extrabold">
+                                  Waiting for admin approval
+                                </span>
+                                <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
+                                  Current: {formatLimitTarget(pending.currentLimit)} · Requested:{' '}
+                                  {formatLimitTarget(pending.targetLimit)}
+                                </p>
+                              </div>
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-white/70 px-2.5 py-1 text-[10px] font-extrabold text-amber-800">
+                                <Icon name="lock" size={12} /> Locked
+                              </span>
+                            </div>
+                            {pending.lastStatusError && (
+                              <p className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[11px] font-bold text-red-700">
+                                Status check failed: {pending.lastStatusError}
+                                {pending.lastStatusError === 'NETWORK_ERROR' &&
+                                  ` — ${NETWORK_ERROR_MESSAGE}`}
+                              </p>
+                            )}
+                            <button
+                              className="w-fit rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2 font-[Manrope] text-[11px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
+                              onClick={() => void pollPendingRequests(true)}
+                              type="button"
+                            >
+                              Retry status check
+                            </button>
+                          </div>
+                        ) : isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
                           <span className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-300/70 bg-[var(--ice)] px-2.5 py-1 font-[Manrope] text-xs font-extrabold text-[var(--blue-dark)]">
                             <Icon name="shield" size={13} />
                             Protected
@@ -1394,14 +1662,14 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                       </div>
 
                       {isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
-                        <div className="grid gap-2 rounded-2xl border border-dashed border-cyan-400/70 bg-[var(--ice)] px-4 py-6 text-center">
+                        <div className="grid min-w-0 gap-2 rounded-2xl border border-dashed border-cyan-400/70 bg-[var(--ice)] px-4 py-6 text-center">
                           <span className="mx-auto grid size-12 shrink-0 place-items-center rounded-2xl bg-cyan-500/15 text-[var(--blue-dark)]">
                             <Icon name="shield" size={24} />
                           </span>
                           <p className="font-[Manrope] text-base font-extrabold text-[var(--ink)]">
                             Protected by Glacier
                           </p>
-                          <p className="mx-auto max-w-sm text-xs font-medium leading-5 text-[var(--muted)]">
+                          <p className="mx-auto max-w-sm break-all text-xs font-medium leading-5 text-[var(--muted)]">
                             {selectedLimitApp.label} (<code>{selectedLimitApp.packageName}</code>)
                             is on Glacier’s never-pause whitelist, so the watcher skips it. No daily
                             limit or pause can apply to it.
@@ -1409,7 +1677,70 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                         </div>
                       ) : (
                         <>
-                          <div className="grid grid-cols-2 gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-1.5">
+                          {isWhitelisted(selectedLimitApp.packageName, whitelist) ? (
+                            <div className="grid min-w-0 gap-2 rounded-2xl border border-dashed border-cyan-400/70 bg-[var(--ice)] px-4 py-4">
+                              <div className="flex items-center gap-2">
+                                <input checked={false} disabled type="checkbox" />
+                                <strong className="text-xs">Pause this app in focus mode?</strong>
+                              </div>
+                              <p className="text-xs leading-5 text-[var(--muted)]">
+                                Protected by Glacier’s never-pause whitelist. Focus pausing is
+                                unavailable.
+                              </p>
+                            </div>
+                          ) : (
+                            (() => {
+                              const focusPending =
+                                pendingFocusPauseRequests[selectedLimitApp.packageName] ?? null
+                              const focusEnabled =
+                                focusPauseApps[selectedLimitApp.packageName] === true
+                              return (
+                                <div className="grid min-w-0 gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ice)] px-4 py-4">
+                                  <label
+                                    className={`flex items-center gap-2.5 ${focusPending ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'}`}
+                                  >
+                                    <input
+                                      aria-label={`Pause ${selectedLimitApp.label} in focus mode`}
+                                      checked={focusEnabled}
+                                      disabled={Boolean(focusPending)}
+                                      onChange={(event) =>
+                                        updateFocusPause(
+                                          selectedLimitApp.packageName,
+                                          event.target.checked,
+                                        )
+                                      }
+                                      type="checkbox"
+                                    />
+                                    <strong className="text-xs">
+                                      Pause this app in focus mode?
+                                    </strong>
+                                  </label>
+                                  {focusPending && (
+                                    <div className="grid gap-2 rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-3 text-[11px]">
+                                      <span className="font-extrabold text-amber-800">
+                                        Waiting for admin approval to disable
+                                      </span>
+                                      {focusPending.lastStatusError && (
+                                        <p className="text-red-700">
+                                          Status check failed: {focusPending.lastStatusError}
+                                          {focusPending.lastStatusError === 'NETWORK_ERROR' &&
+                                            ` — ${NETWORK_ERROR_MESSAGE}`}
+                                        </p>
+                                      )}
+                                      <button
+                                        className="w-fit rounded-lg border border-amber-300 bg-white px-2.5 py-1.5 font-bold text-amber-900"
+                                        onClick={() => void pollPendingFocusPauseRequests(true)}
+                                        type="button"
+                                      >
+                                        Retry status check
+                                      </button>
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })()
+                          )}
+                          <div className="grid min-w-0 grid-cols-2 gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-1.5">
                             <button
                               aria-pressed={isLimited}
                               className={`rounded-xl py-2 font-[Manrope] text-xs font-bold transition ${
@@ -1444,7 +1775,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                           </div>
 
                           {isLimited ? (
-                            <div className="grid gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-4">
+                            <div className="grid min-w-0 gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-3 sm:p-4">
                               <div className="flex items-center gap-2.5">
                                 <button
                                   aria-label={`Decrease ${selectedLimitApp.label} daily limit by 15 minutes`}
@@ -1485,8 +1816,8 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                                 </button>
                               </div>
 
-                              <div className="flex items-center justify-between gap-3">
-                                <span className="text-[11px] font-medium text-[var(--muted)]">
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <span className="min-w-0 text-[11px] font-medium text-[var(--muted)]">
                                   Range: {MIN_APP_LIMIT_MINUTES}m –{' '}
                                   {formatLimitDuration(MAX_APP_LIMIT_MINUTES)}
                                 </span>
@@ -1526,7 +1857,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                 })()
               ) : (
                 <>
-                  <div className="border-b border-[var(--line)] px-6 py-3.5">
+                  <div className="border-b border-[var(--line)] px-4 py-3.5 sm:px-6">
                     <div className="flex items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2.5 focus-within:border-cyan-500">
                       <input
                         aria-label="Search installed apps"
@@ -1554,7 +1885,7 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                     </p>
                   </div>
 
-                  <div className="grid gap-2 overflow-y-auto px-6 py-4">
+                  <div className="grid min-w-0 gap-2 overflow-y-auto px-4 py-4 sm:px-6">
                     {filteredApps.length === 0 ? (
                       <div className="rounded-2xl border border-dashed border-[var(--line)] bg-[var(--ice)] px-4 py-8 text-center">
                         <p className="text-xs font-semibold text-[var(--muted)]">
@@ -1571,11 +1902,18 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                     ) : (
                       filteredApps.map((app) => {
                         const limit = appLimits[app.packageName] ?? null
+                        const pending = pendingLimitRequests[app.packageName] ?? null
                         return (
                           <button
-                            className="flex w-full items-center gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] px-3.5 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-cyan-400"
+                            className="flex w-full min-w-0 items-center gap-2.5 rounded-2xl border border-[var(--line)] bg-[var(--ice)] px-3 py-2.5 text-left transition hover:-translate-y-0.5 hover:border-cyan-400 sm:gap-3 sm:px-3.5"
                             key={app.packageName}
-                            onClick={() => setSelectedLimitPackage(app.packageName)}
+                            onClick={() => {
+                              setSelectedLimitPackage(app.packageName)
+                              setDraftLimit({
+                                packageName: app.packageName,
+                                minutes: appLimits[app.packageName] ?? null,
+                              })
+                            }}
                             type="button"
                           >
                             <span
@@ -1597,6 +1935,11 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                                 <Icon name="shield" size={12} />
                                 Protected
                               </span>
+                            ) : pending ? (
+                              <span className="inline-flex items-center gap-1 rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-[Manrope] text-[11px] font-extrabold text-amber-800">
+                                <Icon name="lock" size={12} />
+                                Pending
+                              </span>
                             ) : (
                               <span
                                 className={`rounded-lg bg-[var(--card)] px-2.5 py-1 font-[Manrope] text-[11px] font-extrabold ${
@@ -1617,21 +1960,29 @@ function UsageContent({ darkMode, whitelist }: { darkMode: boolean; whitelist: W
                 </>
               )}
 
-              <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] px-6 py-4">
+              <div className="flex items-center justify-between gap-3 border-t border-[var(--line)] px-4 py-4 sm:px-6">
                 {selectedLimitApp && isWhitelisted(selectedLimitApp.packageName, whitelist) && (
                   <span />
                 )}
                 <button
                   className="rounded-xl bg-[#113f51] px-4 py-2 font-[Manrope] text-xs font-bold text-white transition hover:opacity-90 ml-auto"
-                  onClick={
-                    selectedLimitApp ? () => setSelectedLimitPackage(null) : closeLimitsModal
-                  }
+                  onClick={selectedLimitApp ? commitSelectedLimit : closeLimitsModal}
                   type="button"
                 >
                   Done
                 </button>
               </div>
             </section>
+          </div>,
+          document.body,
+        )}
+      {toast &&
+        createPortal(
+          <div
+            className={`limit-request-toast ${toast.tone === 'error' ? 'limit-request-toast-error' : ''}`}
+            role="status"
+          >
+            {toast.message}
           </div>,
           document.body,
         )}
@@ -1652,6 +2003,7 @@ export default function App({
   const [rewardsOpen, setRewardsOpen] = useState(false)
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
   const [icebergOpen, setIcebergOpen] = useState(false)
+  const [penguins, setPenguins] = useState<CollectionPenguin[]>(MY_PENGUIN_COLLECTION)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [notifications, setNotifications] = useState<AppNotification[]>([
     {
@@ -1660,12 +2012,6 @@ export default function App({
       friendName: 'Maya Chen',
       penguinName: 'Pippin',
       createdAt: 'Just now',
-    },
-    {
-      id: 'notif-review-1',
-      type: 'review',
-      taskName: 'Linear Algebra Problem Set',
-      createdAt: '5m ago',
     },
   ])
   const [currentUser, setCurrentUser] = useState<SocialUser>(
@@ -1678,12 +2024,35 @@ export default function App({
   const [nextPayout, setNextPayout] = useState(PENGIES_INTERVAL)
   const [currentTime, setCurrentTime] = useState(0)
   const [isFocusSessionActive, setIsFocusSessionActive] = useState(false)
+  const [openEditorRequest, setOpenEditorRequest] = useState(0)
   const [dailyStudyHours, setDailyStudyHours] = useState(4)
   const [studyLengthMinutes, setStudyLengthMinutes] = useState(60)
-  const [pausedApps, setPausedApps] = useState<Set<string>>(
-    () => new Set(['Instagram', 'TikTok', 'Discord']),
-  )
   const [whitelist, setWhitelist] = useState<Whitelist>(EMPTY_WHITELIST)
+
+  useEffect(() => {
+    // A fresh web/native app launch must not inherit an active session.
+    setIsFocusSessionActive(false)
+    void setFocusSessionActive(false)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const refreshPenguins = () => {
+      void loadPenguinCollection(MY_PENGUIN_COLLECTION).then((collection) => {
+        if (!cancelled) setPenguins(collection)
+      })
+    }
+    refreshPenguins()
+    const app = Capacitor.isNativePlatform()
+      ? CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) refreshPenguins()
+        })
+      : null
+    return () => {
+      cancelled = true
+      app?.then((listener) => listener.remove())
+    }
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -1714,7 +2083,6 @@ export default function App({
       setCurrentUser({ ...storedState.currentUser, pengies: storedPengies })
       setDailyStudyHours(storedState.dailyStudyHours)
       setStudyLengthMinutes(storedState.studyLengthMinutes)
-      setPausedApps(new Set(storedState.pausedApps))
       setCompletedTasks(new Set(storedState.completedTasks))
       setFocusTasks(storedState.focusTasks)
       setNextTaskId(storedState.nextTaskId)
@@ -1752,7 +2120,7 @@ export default function App({
         currentUser: { ...currentUser, pengies },
         dailyStudyHours,
         studyLengthMinutes,
-        pausedApps: [...pausedApps],
+        pausedApps: [],
         completedTasks: [...completedTasks],
         focusTasks,
         nextTaskId,
@@ -1769,7 +2137,6 @@ export default function App({
     focusTasks,
     nextPayout,
     nextTaskId,
-    pausedApps,
     pengies,
     studyLengthMinutes,
   ])
@@ -1804,7 +2171,7 @@ export default function App({
     return (
       <main className={darkMode ? 'dark-mode' : ''}>
         <IcebergFullscreen
-          penguins={MY_PENGUIN_COLLECTION}
+          penguins={penguins}
           darkMode={darkMode}
           onClose={() => setIcebergOpen(false)}
           pendingTheft={pendingTheft}
@@ -1875,13 +2242,16 @@ export default function App({
           </div>
         </header>
 
-        {activeNav === 'Focus' ? (
+        <div className={activeNav === 'Focus' ? 'block' : 'hidden'}>
           <FocusPage
             focusTasks={focusTasks}
             nextTaskId={nextTaskId}
             onFocusTasksChange={setFocusTasks}
             onNextTaskIdChange={setNextTaskId}
-            onSessionChange={setIsFocusSessionActive}
+            onSessionChange={(active) => {
+              setIsFocusSessionActive(active)
+              void setFocusSessionActive(active)
+            }}
             onTaskToggle={(taskId, completed) => {
               const taskNumber =
                 taskId <= TOTAL_DAILY_TASKS ? taskId : ((taskId - 1) % TOTAL_DAILY_TASKS) + 1
@@ -1892,21 +2262,24 @@ export default function App({
                 return next
               })
             }}
-            pausedApps={pausedApps}
+            onOpenAppLimits={() => {
+              setActiveNav('Home')
+              setOpenEditorRequest((request) => request + 1)
+            }}
+            sessionActive={isFocusSessionActive}
             sessionLengthMinutes={studyLengthMinutes}
           />
-        ) : activeNav === 'Profile' ? (
+        </div>
+        {activeNav === 'Profile' ? (
           <SettingsPage
             dailyStudyHours={dailyStudyHours}
             data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
             onDailyStudyHoursChange={setDailyStudyHours}
             onProfileChange={(updates) => setCurrentUser((prev) => ({ ...prev, ...updates }))}
             onStudyLengthChange={setStudyLengthMinutes}
-            onPausedAppsChange={setPausedApps}
-            pausedApps={pausedApps}
             studyLengthMinutes={studyLengthMinutes}
           />
-        ) : (
+        ) : activeNav === 'Home' ? (
           <>
             <section id="penguin-stage" className="penguin-stage">
               <ThreeGlacierScene darkMode={darkMode} />
@@ -2029,9 +2402,13 @@ export default function App({
 
             <WeeklyLeaderboard data={{ ...socialData, currentUser: { ...currentUser, pengies } }} />
 
-            <UsageContent darkMode={darkMode} whitelist={whitelist} />
+            <UsageContent
+              darkMode={darkMode}
+              whitelist={whitelist}
+              openEditorRequest={openEditorRequest}
+            />
           </>
-        )}
+        ) : null}
       </section>
 
       <nav className="bottom-nav" aria-label="Main navigation">
@@ -2043,9 +2420,8 @@ export default function App({
           <button
             key={item.label}
             className={activeNav === item.label ? 'active' : ''}
-            disabled={isFocusSessionActive && item.label !== 'Focus'}
             onClick={() => {
-              if (!isFocusSessionActive || item.label === 'Focus') setActiveNav(item.label)
+              setActiveNav(item.label)
             }}
           >
             <Icon name={item.label === 'Tasks' ? 'check' : item.icon} size={23} />

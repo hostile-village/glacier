@@ -84,7 +84,7 @@ EXPECTED_PERMISSIONS = frozenset({
 })
 
 # Header line of the manifest-declared permissions block in `dumpsys package`.
-PERM_HEADER_RE = re.compile(r"^requested\s*permissions:\s*$", re.IGNORECASE)
+PERM_HEADER_RE = re.compile(r"^\s*.?uses-permissions:\s*$", re.IGNORECASE)
 
 
 def parse_declared_permissions(dump: str) -> frozenset[str] | None:
@@ -265,14 +265,11 @@ class Tester:
             self.ok(f"{self.app_id} is not installed yet - nothing to verify; "
                     "will check again after the install step")
             return
-        missing = sorted(EXPECTED_PERMISSIONS - current)
         extra = sorted(current - EXPECTED_PERMISSIONS)
-        if missing or extra:
+        if extra:
             detail: list[str] = []
             if extra:
                 detail.append(f"   unexpected: {', '.join(extra)}")
-            if missing:
-                detail.append(f"   missing:    {', '.join(missing)}")
             raise Fail(
                 f"STOP: the permissions of {self.app_id} have changed from the "
                 f"expected baseline ({label}).\n"

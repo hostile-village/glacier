@@ -84,3 +84,40 @@ export async function loadAppLimits(): Promise<AppLimits> {
 export async function saveAppLimits(limits: AppLimits): Promise<void> {
   await setItem(APP_LIMITS_STORAGE_KEY, JSON.stringify(limits))
 }
+
+// ---------------------------------------------------------------------
+// Per-app Focus pausing (package-name keyed, native-readable).
+// ---------------------------------------------------------------------
+
+export const FOCUS_PAUSE_APPS_STORAGE_KEY = 'glacier_focus_pause_apps_v1'
+export const FOCUS_SESSION_ACTIVE_STORAGE_KEY = 'glacier_focus_session_active'
+
+export type FocusPauseApps = Record<string, boolean>
+
+export function parseFocusPauseApps(raw: string | null | undefined): FocusPauseApps {
+  if (!raw) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(raw)
+  } catch {
+    return {}
+  }
+  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return {}
+  const toggles: FocusPauseApps = {}
+  for (const [key, value] of Object.entries(parsed)) {
+    if (typeof value === 'boolean') toggles[key] = value
+  }
+  return toggles
+}
+
+export async function loadFocusPauseApps(): Promise<FocusPauseApps> {
+  return parseFocusPauseApps(await getItem(FOCUS_PAUSE_APPS_STORAGE_KEY))
+}
+
+export async function saveFocusPauseApps(apps: FocusPauseApps): Promise<void> {
+  await setItem(FOCUS_PAUSE_APPS_STORAGE_KEY, JSON.stringify(apps))
+}
+
+export async function setFocusSessionActive(active: boolean): Promise<void> {
+  await setItem(FOCUS_SESSION_ACTIVE_STORAGE_KEY, active ? 'true' : 'false')
+}

@@ -35,6 +35,8 @@ import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import androidx.webkit.WebViewAssetLoader
 import java.io.IOException
+import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
 
 /**
@@ -67,8 +69,8 @@ import org.json.JSONObject
  * credit: "continue" (penalty accepted) earns [PAUSE_INTERVAL_MS] of quiet
  * foreground time — the prompt reappears after that even with no re-open —
  * while "nevermind" earns only [DECLINED_RECHECK_MS] before the prompt
- * returns. Whichever way, quiet time is anchored to the dismissal, so
- * leaving and returning within the window doesn't re-pause.
+ * returns. If the user leaves while the overlay is still open, that
+ * interruption grants no quiet time and the prompt returns on the next visit.
  *
  * Safety net: the overlay always dismisses itself (no credit) when the
  * paused app stops being the foreground — user left via Home/recents, screen
@@ -86,6 +88,7 @@ class AppWatcherService : Service() {
     private var overlayRoot: ViewGroup? = null
     private var overlayWebView: WebView? = null
     private var overlayPackage: String? = null
+    private var overlayHasLimitContext = false
 
     @Volatile
     private var overlayVisible = false
@@ -169,10 +172,28 @@ class AppWatcherService : Service() {
             // The paused app is no longer the foreground thing: the user left
             // (Home / recents), the screen went off / keyguard came up, or the
             // paused app crashed or was force-stopped and something else came
-            // forward. The pause has served its purpose — drop the overlay
-            // instead of floating it over whatever comes next. "Decline": an
-            // interrupted pause grants no credit, so a reopen pauses again.
-            if (foregroundPackageNow() != overlayPackage) dismissOverlay()
+            // forward. Drop the overlay instead of floating it over whatever
+            // comes next; an interrupted pause grants no quiet time.
+            if (foregroundPackageNow() != overlayPackage) {
+                dismissOverlay("interrupted")
+                return
+            }
+            if (overlayHasLimitContext) return
+            val pkg = overlayPackage
+            if (pkg != null) {
+                val limitExceeded = if (!keyguardLocked()) {
+                    val limit = readLimitMinutes(pkg)
+                    val used = todayUsedMinutes(pkg)
+                    limit != null && used != null && used >= limit
+                } else false
+                val trigger = evaluatePauseTrigger(
+                    readFocusSessionActive(),
+                    readFocusPauseEnabled(pkg),
+                    limitExceeded,
+                    pkg in UNBLOCKABLE_PACKAGES
+                )
+                if (trigger == PauseTrigger.NONE) dismissOverlay("trigger-ended")
+            }
             return
         }
         val pkg = foregroundPackageNow() ?: return
@@ -182,25 +203,29 @@ class AppWatcherService : Service() {
         }
         lastForeground = pkg
 
-        // Limit gate (state-based, every tick): an app is paused only when
-        // the user has a daily limit on it AND today's usage has reached it.
-        // No limit entry / "No limit" (null) → never paused. Crossing the
-        // limit mid-session is caught on the next tick, no re-open needed.
-        // While the device is locked, usage stats are unreliable (Android
-        // R+) — skip the check rather than treat it as zero usage.
-        if (keyguardLocked()) return
-        val limit = readLimitMinutes(pkg) ?: return
-        val used = todayUsedMinutes(pkg) ?: return
-        if (used < limit) return
+        val limit = if (!keyguardLocked()) readLimitMinutes(pkg) else null
+        val used = if (limit != null && !keyguardLocked()) todayUsedMinutes(pkg) else null
+        val limitTrigger = limit != null && used != null && used >= limit
+        val trigger = evaluatePauseTrigger(
+            readFocusSessionActive(),
+            readFocusPauseEnabled(pkg),
+            limitTrigger,
+            pkg in UNBLOCKABLE_PACKAGES
+        )
+        if (trigger == PauseTrigger.NONE) return
+        val focusTrigger = trigger == PauseTrigger.FOCUS || trigger == PauseTrigger.BOTH
+        val hasLimitContext = trigger == PauseTrigger.LIMIT || trigger == PauseTrigger.BOTH
 
-        // Limit exceeded — respect the quiet windows anchored to the last
-        // dismissal: "continue" earns PAUSE_INTERVAL_MS of quiet foreground
-        // time (even with no re-open), "nevermind" only DECLINED_RECHECK_MS.
-        // No dismissal record yet: pause now.
+        // Reuse the existing per-app quiet and dismissal cadence for both
+        // Focus pauses and daily-limit pauses.
         val dismissed = dismissedAt[pkg]
         if (dismissed == null) {
-            Log.i(TAG, "Limit exceeded: $pkg ($used m of $limit m) — showing pause overlay")
-            showOverlay(pkg, limit, used)
+            if (limitTrigger) {
+                Log.i(TAG, "Pause trigger: $pkg ($used m of $limit m limit, focus=$focusTrigger)")
+            } else {
+                Log.i(TAG, "Focus-only pause trigger: $pkg")
+            }
+            showOverlay(pkg, if (hasLimitContext) limit else null, if (hasLimitContext) used else null)
             return
         }
 
@@ -208,8 +233,8 @@ class AppWatcherService : Service() {
         val declinedThisRound = declined[pkg] == true
         val quiet = if (declinedThisRound) DECLINED_RECHECK_MS else PAUSE_INTERVAL_MS
         if (elapsed >= quiet) {
-            Log.i(TAG, "Pause cadence: $pkg still over its $limit m limit — showing pause overlay")
-            showOverlay(pkg, limit, used)
+            Log.i(TAG, "Pause cadence: $pkg still matches a pause trigger")
+            showOverlay(pkg, if (hasLimitContext) limit else null, if (hasLimitContext) used else null)
         }
     }
 
@@ -243,7 +268,7 @@ class AppWatcherService : Service() {
     // Overlay
     // ------------------------------------------------------------------
 
-    private fun showOverlay(pkg: String, limitMinutes: Int, usedMinutes: Int) {
+    private fun showOverlay(pkg: String, limitMinutes: Int?, usedMinutes: Int?) {
         if (overlayVisible) return
         // Whitelist gate: never draw over settings, the home screen, the
         // phone, or this app — checked at the single choke point where the
@@ -265,9 +290,17 @@ class AppWatcherService : Service() {
         // length — travels in the URL. The countdown was previously always
         // the 2 s default on-device because storage.ts fell back to that
         // empty web store.
+        val contextParams =
+            if (limitMinutes != null && usedMinutes != null) {
+                "&limit=$limitMinutes&used=$usedMinutes"
+            } else ""
         val url = OVERLAY_BASE_URL + "assets/paused.html?app=" + Uri.encode(label) +
-            "&limit=$limitMinutes&used=$usedMinutes&pause=$pauseSeconds"
-        Log.i(TAG, "Loading pause overlay for $pkg ($label, ${usedMinutes}m of ${limitMinutes}m limit) at $url")
+            contextParams + "&pause=$pauseSeconds"
+        if (limitMinutes != null && usedMinutes != null) {
+            Log.i(TAG, "Loading limit pause overlay for $pkg ($label, ${usedMinutes}m of ${limitMinutes}m limit)")
+        } else {
+            Log.i(TAG, "Loading focus-only pause overlay for $pkg ($label)")
+        }
 
         val assetLoader = WebViewAssetLoader.Builder()
             .setDomain(OVERLAY_DOMAIN)
@@ -358,6 +391,7 @@ class AppWatcherService : Service() {
         overlayRoot = root
         overlayWebView = webView
         overlayPackage = pkg
+        overlayHasLimitContext = limitMinutes != null && usedMinutes != null
         overlayVisible = true
     }
 
@@ -381,19 +415,33 @@ class AppWatcherService : Service() {
             webView?.destroy()
 
             overlayPackage?.let { pkg ->
-                if (outcome == "continue") {
-                    // Penalty accepted: the app earns a full quiet window.
-                    dismissedAt[pkg] = System.currentTimeMillis()
-                    declined.remove(pkg)
-                } else {
-                    // "Nevermind": no free pass. Keep a record so a quick
-                    // reopen pauses immediately and a stay-open gets only a
-                    // short recheck before the prompt returns.
-                    dismissedAt[pkg] = System.currentTimeMillis()
-                    declined[pkg] = true
+                when (outcome) {
+                    "continue" -> {
+                        // Penalty accepted: the app earns a full quiet window.
+                        dismissedAt[pkg] = System.currentTimeMillis()
+                        declined.remove(pkg)
+                    }
+                    "interrupted" -> {
+                        // Switching away before finishing the flow grants no
+                        // quiet time, even if a previous pause earned credit.
+                        dismissedAt.remove(pkg)
+                        declined.remove(pkg)
+                    }
+                    "trigger-ended" -> {
+                        dismissedAt.remove(pkg)
+                        declined.remove(pkg)
+                    }
+                    else -> {
+                        // "Nevermind": no free pass. Keep a record so a quick
+                        // reopen pauses immediately and a stay-open gets only a
+                        // short recheck before the prompt returns.
+                        dismissedAt[pkg] = System.currentTimeMillis()
+                        declined[pkg] = true
+                    }
                 }
             }
             overlayPackage = null
+            overlayHasLimitContext = false
             overlayVisible = false
         }
     }
@@ -419,21 +467,32 @@ class AppWatcherService : Service() {
      * are written here by the web UI and read directly on every tick — no
      * push/sync layer between the two sides.
      */
-    private fun limitsPreferences(): SharedPreferences =
+    private fun capacitorPreferences(): SharedPreferences =
         getSharedPreferences("CapacitorStorage", Context.MODE_PRIVATE)
 
     /** The app's configured daily limit in minutes, or null when none is set ("No limit"). */
     private fun readLimitMinutes(pkg: String): Int? {
-        val raw = limitsPreferences().getString(LIMITS_STORAGE_KEY, null) ?: return null
+        val raw = capacitorPreferences().getString(LIMITS_STORAGE_KEY, null) ?: return null
         val json = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         if (!json.has(pkg) || json.isNull(pkg)) return null
         val value = json.optInt(pkg)
         return if (value >= 1) value else null
     }
 
+    /** Focus session state and package toggles are written by the web app. */
+    private fun readFocusSessionActive(): Boolean =
+        capacitorPreferences().getString(FOCUS_SESSION_ACTIVE_STORAGE_KEY, "false") == "true"
+
+    private fun readFocusPauseEnabled(pkg: String): Boolean {
+        val raw = capacitorPreferences().getString(FOCUS_PAUSE_APPS_STORAGE_KEY, null)
+            ?: return false
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        return json.optBoolean(pkg, false)
+    }
+
     /** The pause countdown seconds chosen in Settings, clamped to the editor's range. */
     private fun readPauseSeconds(): Int {
-        val raw = limitsPreferences().getString(PAUSE_SECONDS_STORAGE_KEY, null)
+        val raw = capacitorPreferences().getString(PAUSE_SECONDS_STORAGE_KEY, null)
             ?: return DEFAULT_PAUSE_SECONDS
         val parsed = raw.toIntOrNull()
         return if (parsed != null && parsed in MIN_PAUSE_SECONDS..MAX_PAUSE_SECONDS) {
@@ -450,6 +509,38 @@ class AppWatcherService : Service() {
     }
 
     private inner class OverlayBridge(private val pkg: String) {
+        @JavascriptInterface
+        fun applyPenalty(fallbackCollection: String): String? {
+            if (pkg != overlayPackage) return null
+            val preferences = capacitorPreferences()
+            val raw = preferences.getString(PENGUIN_COLLECTION_STORAGE_KEY, null)
+            val penguins = try {
+                JSONArray(raw ?: fallbackCollection)
+            } catch (error: JSONException) {
+                Log.e(TAG, "Invalid stored penguin collection", error)
+                return null
+            }
+            if (penguins.length() == 0) {
+                if (raw == null) {
+                    preferences.edit()
+                        .putString(PENGUIN_COLLECTION_STORAGE_KEY, penguins.toString())
+                        .apply()
+                }
+                return null
+            }
+
+            val fallenPenguinName = penguins.optJSONObject(0)?.optString("name")
+                ?.takeIf { it.isNotBlank() }
+            val remainingPenguins = JSONArray()
+            for (index in 1 until penguins.length()) {
+                remainingPenguins.put(penguins.opt(index))
+            }
+            preferences.edit()
+                .putString(PENGUIN_COLLECTION_STORAGE_KEY, remainingPenguins.toString())
+                .apply()
+            return fallenPenguinName
+        }
+
         @JavascriptInterface
         fun dismiss(outcome: String) {
             if (pkg == overlayPackage) dismissOverlay(outcome)
@@ -513,7 +604,10 @@ class AppWatcherService : Service() {
          * and [readPauseSeconds].
          */
         private const val LIMITS_STORAGE_KEY = "glacier_app_limits_v1"
+        private const val FOCUS_PAUSE_APPS_STORAGE_KEY = "glacier_focus_pause_apps_v1"
+        private const val FOCUS_SESSION_ACTIVE_STORAGE_KEY = "glacier_focus_session_active"
         private const val PAUSE_SECONDS_STORAGE_KEY = "glacier_pause_seconds"
+        private const val PENGUIN_COLLECTION_STORAGE_KEY = "glacier_penguins_v1"
 
         /** Fallback when Settings has never set pause seconds (matches the UI default). */
         private const val DEFAULT_PAUSE_SECONDS = 2

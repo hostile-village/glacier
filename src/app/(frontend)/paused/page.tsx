@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
 import { getItem } from '@/lib/storage'
 
-const DEFAULT_PAUSE_SECONDS = 2
+const DEFAULT_PAUSE_SECONDS = 20
 const MIN_PAUSE_SECONDS = 1
 const MAX_PAUSE_SECONDS = 300
 const STORAGE_KEY = 'glacier_pause_seconds'

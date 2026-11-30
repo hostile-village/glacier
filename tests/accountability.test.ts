@@ -1,0 +1,207 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import {
+  createLimitRequestMessage,
+  formatLimitTarget,
+  isWeakenedLimit,
+  NETWORK_ERROR_MESSAGE,
+  parsePendingLimitRequests,
+  submitLimitRequest,
+  submitFocusPauseRequest,
+  checkFocusPauseRequestStatus,
+  checkLimitRequestStatus,
+  createFocusPauseRequestMessage,
+  parsePendingFocusPauseRequests,
+  type PendingFocusPauseRequest,
+  type PendingLimitRequest,
+} from '../src/lib/app-limit-accountability'
+
+const REQUEST: PendingLimitRequest = {
+  packageName: 'com.instagram.android',
+  appName: 'Instagram',
+  currentLimit: 60,
+  targetLimit: 90,
+  message: 'Limit request',
+  submittedAt: 123,
+  lastStatusError: null,
+}
+
+afterEach(() => vi.unstubAllGlobals())
+
+describe('app-limit accountability', () => {
+  it('requires approval only for weakening changes', () => {
+    expect(isWeakenedLimit(60, 90)).toBe(true)
+    expect(isWeakenedLimit(60, null)).toBe(true)
+    expect(isWeakenedLimit(null, 60)).toBe(false)
+    expect(isWeakenedLimit(60, 45)).toBe(false)
+    expect(isWeakenedLimit(60, 60)).toBe(false)
+  })
+
+  it('formats human-readable targets and request messages', () => {
+    expect(formatLimitTarget(null)).toBe('No limit')
+    expect(formatLimitTarget(60)).toBe('1h')
+    expect(createLimitRequestMessage('Instagram', 60, null)).toContain('Instagram')
+    expect(createLimitRequestMessage('Instagram', 60, null)).toContain('Current limit: 1h')
+    expect(createLimitRequestMessage('Instagram', 60, null)).toContain('Requested limit: No limit')
+  })
+
+  it('round-trips pending request data and drops malformed entries', () => {
+    expect(parsePendingLimitRequests(JSON.stringify({ [REQUEST.packageName]: REQUEST }))).toEqual({
+      [REQUEST.packageName]: REQUEST,
+    })
+    expect(parsePendingLimitRequests('not json')).toEqual({})
+  })
+
+  it('submits the generic JSON message field', async () => {
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await submitLimitRequest(REQUEST)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          requestType: 'app_limit',
+          packageName: REQUEST.packageName,
+          appName: REQUEST.appName,
+          currentLimit: REQUEST.currentLimit,
+          targetLimit: REQUEST.targetLimit,
+          message: 'Limit request',
+        }),
+      }),
+    )
+  })
+
+  it('submits and round-trips typed Focus-pause disable requests', async () => {
+    const request: PendingFocusPauseRequest = {
+      packageName: REQUEST.packageName,
+      appName: 'Instagram',
+      requestType: 'focus_pause',
+      currentPauseEnabled: true,
+      targetPauseEnabled: false,
+      message: createFocusPauseRequestMessage('Instagram'),
+      submittedAt: 456,
+      lastStatusError: null,
+    }
+    expect(
+      parsePendingFocusPauseRequests(JSON.stringify({ [request.packageName]: request })),
+    ).toEqual({
+      [request.packageName]: request,
+    })
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await submitFocusPauseRequest(request)
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify({
+          requestType: 'focus_pause',
+          packageName: request.packageName,
+          appName: 'Instagram',
+          currentPauseEnabled: true,
+          targetPauseEnabled: false,
+          message: request.message,
+        }),
+      }),
+    )
+  })
+
+  it('checks approval only for the exact matching Focus package and target', async () => {
+    const request: PendingFocusPauseRequest = {
+      packageName: REQUEST.packageName,
+      appName: 'Instagram',
+      requestType: 'focus_pause',
+      currentPauseEnabled: true,
+      targetPauseEnabled: false,
+      message: 'Focus request',
+      submittedAt: 456,
+      lastStatusError: null,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'approved',
+              requestType: 'focus_pause',
+              packageName: REQUEST.packageName,
+              appName: request.appName,
+              currentPauseEnabled: true,
+              targetPauseEnabled: false,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    await expect(checkFocusPauseRequestStatus(request)).resolves.toEqual({ status: 'approved' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'approved',
+              requestType: 'app_limit',
+              packageName: REQUEST.packageName,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    await expect(checkFocusPauseRequestStatus(request)).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('does not accept an approval without its exact Focus request context', async () => {
+    const request: PendingFocusPauseRequest = {
+      packageName: REQUEST.packageName,
+      appName: 'Instagram',
+      requestType: 'focus_pause',
+      currentPauseEnabled: true,
+      targetPauseEnabled: false,
+      message: 'Focus request',
+      submittedAt: 456,
+      lastStatusError: null,
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(JSON.stringify({ status: 'approved' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      ),
+    )
+    await expect(checkFocusPauseRequestStatus(request)).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('returns HTTP and network status codes instead of simulating approval', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 503 })),
+    )
+    await expect(submitLimitRequest(REQUEST)).rejects.toMatchObject({
+      code: 'HTTP 503',
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new Error('offline')
+      }),
+    )
+    await expect(submitLimitRequest(REQUEST)).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+      message: NETWORK_ERROR_MESSAGE,
+    })
+    await expect(checkLimitRequestStatus(REQUEST)).resolves.toEqual({
+      status: 'pending',
+      errorCode: 'NETWORK_ERROR',
+    })
+    expect(NETWORK_ERROR_MESSAGE).toContain('approval for this change')
+    expect(NETWORK_ERROR_MESSAGE).toContain('could not connect to the server to get permission')
+    expect(NETWORK_ERROR_MESSAGE).toContain('contact the developers')
+  })
+})

@@ -5,6 +5,8 @@ import {
   loadAppLimits,
   parseAppLimits,
   saveAppLimits,
+  FOCUS_PAUSE_APPS_STORAGE_KEY,
+  parseFocusPauseApps,
 } from '../src/lib/storage'
 
 describe('parseAppLimits', () => {
@@ -74,6 +76,35 @@ describe('limits round-trip through the storage layer', () => {
           getItem: (key: string) => store.get(key) ?? null,
           setItem: (key: string, value: string) => void store.set(key, value),
         },
+      })
+    })
+
+    describe('Focus-pause preferences', () => {
+      it('defaults missing app preferences to off', () => {
+        expect(parseFocusPauseApps(null)).toEqual({})
+        expect(parseFocusPauseApps('')).toEqual({})
+        expect(parseFocusPauseApps('not json')).toEqual({})
+      })
+
+      it('parses only explicit package toggles', () => {
+        expect(
+          parseFocusPauseApps(
+            '{"com.instagram.android":true,"com.twitter.android":false,"bad":"yes"}',
+          ),
+        ).toEqual({
+          'com.instagram.android': true,
+          'com.twitter.android': false,
+        })
+      })
+
+      it('does not migrate legacy display-name selections into package preferences', () => {
+        expect(
+          parseFocusPauseApps(JSON.stringify({ pausedApps: ['Instagram', 'TikTok', 'Discord'] })),
+        ).toEqual({})
+      })
+
+      it('uses a package-keyed versioned storage key', () => {
+        expect(FOCUS_PAUSE_APPS_STORAGE_KEY).toBe('glacier_focus_pause_apps_v1')
       })
     })
 

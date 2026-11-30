@@ -1576,6 +1576,25 @@ body.glacier-maximized .bottom-nav {
   place-items: center;
   color: #8ca0a7;
 }
+.limit-request-toast {
+  position: fixed;
+  z-index: 200;
+  right: 18px;
+  bottom: 18px;
+  max-width: min(360px, calc(100vw - 36px));
+  border: 1px solid #8ed3df;
+  border-radius: 14px;
+  background: #113f51;
+  box-shadow: 0 16px 42px rgba(16, 45, 59, 0.24);
+  padding: 12px 15px;
+  color: white;
+  font-size: 12px;
+  font-weight: 800;
+}
+.limit-request-toast-error {
+  border-color: #f3b4b4;
+  background: #8f3d3d;
+}
 .usage-report {
   width: min(520px, calc(100% - 28px));
   padding: 24px;
@@ -1743,8 +1762,7 @@ body.glacier-maximized .bottom-nav {
   grid-template-columns: minmax(0, 1fr);
 }
 .timer-card,
-.lock-card,
-.focus-report {
+.lock-card {
   border: 1px solid rgba(30, 105, 125, 0.08);
   box-shadow: 0 12px 32px rgba(34, 100, 117, 0.08);
 }
@@ -2053,15 +2071,13 @@ body.glacier-maximized .bottom-nav {
 .focus-page .task-manager-card {
   padding: 12px 16px;
 }
-.focus-card-heading,
-.report-heading {
+.focus-card-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
 }
-.focus-card-heading h3,
-.report-heading h3 {
+.focus-card-heading h3 {
   margin-top: 4px;
   font:
     800 20px 'Manrope',
@@ -2340,104 +2356,6 @@ body.glacier-maximized .bottom-nav {
   font-size: 10px;
   font-weight: 700;
 }
-.focus-report {
-  padding: 12px 16px;
-  border-radius: 22px;
-  background: var(--card);
-}
-.report-tabs {
-  display: flex;
-  padding: 3px;
-  border-radius: 11px;
-  background: #edf5f6;
-}
-.report-tabs button {
-  padding: 5px 10px;
-  border: 0;
-  border-radius: 8px;
-  color: #6c828a;
-  background: transparent;
-  font-size: 9px;
-  font-weight: 700;
-}
-.report-tabs button.active {
-  color: #176e86;
-  background: white;
-  box-shadow: 0 3px 9px rgba(35, 95, 111, 0.1);
-}
-.report-content {
-  display: grid;
-  grid-template-columns: 185px 1fr;
-  gap: 24px;
-  align-items: end;
-  margin-top: 11px;
-}
-.report-summary > span {
-  color: var(--muted);
-  font-size: 10px;
-}
-.report-summary > strong {
-  display: block;
-  margin: 2px 0;
-  white-space: nowrap;
-  font:
-    800 24px 'Manrope',
-    sans-serif;
-  letter-spacing: -0.04em;
-}
-.report-summary > p {
-  color: var(--muted);
-  font-size: 9px;
-}
-.report-summary > p b {
-  color: #24966d;
-}
-.focus-chart {
-  height: 72px;
-  display: flex;
-  align-items: stretch;
-  min-width: 0;
-  gap: clamp(3px, 1vw, 12px);
-  overflow: hidden;
-  border-bottom: 1px solid #dfeaec;
-}
-.focus-chart-column {
-  flex: 1 1 0;
-  min-width: 0;
-  display: grid;
-  grid-template-rows: 10px 1fr 15px;
-  align-items: end;
-  text-align: center;
-}
-.focus-chart-column > div {
-  height: 100%;
-  display: flex;
-  justify-content: center;
-  align-items: end;
-}
-.focus-chart-column i {
-  width: min(18px, 78%);
-  display: block;
-  border-radius: 8px 8px 2px 2px;
-  background: linear-gradient(#69d4e4, #209fbe);
-}
-.focus-chart-column:nth-last-child(-n + 2) i {
-  background: #a7dce5;
-}
-.chart-value {
-  color: #5f7a83;
-  font-size: 7px;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-.focus-chart-column:hover .chart-value {
-  opacity: 1;
-}
-.focus-chart-column small {
-  padding-top: 3px;
-  color: #84999f;
-  font-size: 8px;
-}
 
 .dark-mode {
   --ink: #f2efff;
@@ -2535,8 +2453,7 @@ body.glacier-maximized .bottom-nav {
 .dark-mode .achievements,
 .dark-mode .drop-card,
 .dark-mode .app-breakdown,
-.dark-mode .lock-card,
-.dark-mode .focus-report {
+.dark-mode .lock-card {
   color: var(--ink);
   border-color: rgba(157, 145, 239, 0.13);
   background: var(--card);
@@ -2567,8 +2484,7 @@ body.glacier-maximized .bottom-nav {
 .dark-mode .text-button {
   color: #a99eff;
 }
-.dark-mode .bar-chart,
-.dark-mode .focus-chart {
+.dark-mode .bar-chart {
   border-color: #383d63;
 }
 .dark-mode .bar.last {
@@ -2689,16 +2605,6 @@ body.glacier-maximized .bottom-nav {
 .dark-mode .add-app-button {
   color: #bab1ff;
   border-color: #575584;
-}
-.dark-mode .report-tabs {
-  background: #292d4b;
-}
-.dark-mode .report-tabs button {
-  color: #aaa8c1;
-}
-.dark-mode .report-tabs button.active {
-  color: #eeeaff;
-  background: #44406d;
 }
 .dark-mode .report-summary > div {
   border-color: #393e62;
@@ -2843,9 +2749,6 @@ body.glacier-maximized .bottom-nav {
   }
   .timer-card {
     min-height: 510px;
-  }
-  .report-content {
-    grid-template-columns: 180px 1fr;
   }
 }
 
@@ -3069,23 +2972,12 @@ body.glacier-maximized .bottom-nav {
   .focus-dial-inner strong {
     font-size: 42px;
   }
-  .lock-card,
-  .focus-report {
+  .lock-card {
     padding: 20px 15px;
     border-radius: 24px;
   }
   .lock-app-list {
     grid-template-columns: 1fr;
-  }
-  .report-content {
-    grid-template-columns: 115px minmax(0, 1fr);
-    gap: 12px;
-  }
-  .report-summary > div {
-    gap: 10px;
-  }
-  .focus-chart {
-    gap: 4px;
   }
 }
 

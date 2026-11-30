@@ -115,7 +115,7 @@ export const DEFAULT_LOCAL_USER_STATE: LocalUserState = {
   currentUser: DEFAULT_CURRENT_USER,
   dailyStudyHours: 4,
   studyLengthMinutes: 60,
-  pausedApps: ['Instagram', 'TikTok', 'Discord'],
+  pausedApps: [],
   completedTasks: [],
   focusTasks: INITIAL_FOCUS_TASKS,
   nextTaskId: INITIAL_FOCUS_TASKS.length + 1,
