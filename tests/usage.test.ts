@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  buildFocusPauseAppList,
   buildUsageList,
   buildUsageSuggestions,
   colorForPackage,
@@ -83,6 +84,35 @@ describe('buildUsageList', () => {
       CATALOG,
     )
     expect(rows).toHaveLength(1)
+  })
+})
+
+describe('buildFocusPauseAppList', () => {
+  it('lists only enabled, non-whitelisted apps from the installed app catalog', () => {
+    const catalog = [
+      { packageName: 'social', label: 'Social', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'video', label: 'Video', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'protected', label: 'Protected', whitelisted: true, todayMinutes: 0 },
+    ]
+
+    expect(
+      buildFocusPauseAppList(
+        { social: true, video: false, protected: true, 'not-installed': true },
+        catalog,
+      ).map((app) => app.label),
+    ).toEqual(['Social'])
+  })
+
+  it('lists every non-whitelisted app when all-app Focus blocking is enabled', () => {
+    const catalog = [
+      { packageName: 'social', label: 'Social', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'video', label: 'Video', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'protected', label: 'Protected', whitelisted: true, todayMinutes: 0 },
+    ]
+
+    expect(
+      buildFocusPauseAppList({ social: false }, catalog, true).map((app) => app.label),
+    ).toEqual(['Social', 'Video'])
   })
 })
 

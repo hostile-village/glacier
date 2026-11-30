@@ -1,20 +1,39 @@
 package com.example.hcigroupproject.glacier
 
+import android.Manifest
 import android.app.AppOpsManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
+import android.media.AudioAttributes
+import android.media.RingtoneManager
 import android.os.Build
 import android.os.Process
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import com.getcapacitor.JSArray
 import com.getcapacitor.JSObject
+import com.getcapacitor.PermissionState
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
+import com.getcapacitor.annotation.Permission
+import com.getcapacitor.annotation.PermissionCallback
 import com.getcapacitor.annotation.CapacitorPlugin
 import java.util.Calendar
 
-@CapacitorPlugin(name = "Glacier")
+@CapacitorPlugin(
+    name = "Glacier",
+    permissions = [
+        Permission(
+            alias = "notifications",
+            strings = [Manifest.permission.POST_NOTIFICATIONS]
+        )
+    ]
+)
 class GlacierPlugin : Plugin() {
 
     @PluginMethod
@@ -24,6 +43,143 @@ class GlacierPlugin : Plugin() {
         result.put("sdkVersion", Build.VERSION.SDK_INT)
         result.put("model", Build.MODEL)
         call.resolve(result)
+    }
+
+    @PluginMethod
+    fun startFocusTimerNotification(call: PluginCall) {
+        val minutes = focusTimerMinutes(call) ?: return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            requestPermissionForAlias("notifications", call, "focusNotificationPermissionCallback")
+            return
+        }
+        showFocusTimerProgress(call, minutes.first, minutes.second)
+    }
+
+    @PermissionCallback
+    private fun focusNotificationPermissionCallback(call: PluginCall) {
+        if (getPermissionState("notifications") != PermissionState.GRANTED) {
+            call.reject("Notification permission is required for focus timer alerts.")
+            return
+        }
+        val minutes = focusTimerMinutes(call) ?: return
+        showFocusTimerProgress(call, minutes.first, minutes.second)
+    }
+
+    @PluginMethod
+    fun updateFocusTimerNotification(call: PluginCall) {
+        val minutes = focusTimerMinutes(call) ?: return
+        if (!notificationsAllowed(call)) return
+        showFocusTimerProgress(call, minutes.first, minutes.second)
+    }
+
+    @PluginMethod
+    fun completeFocusTimerNotification(call: PluginCall) {
+        if (!notificationsAllowed(call)) return
+        ensureFocusNotificationChannels()
+        NotificationManagerCompat.from(context).cancel(FOCUS_TIMER_NOTIFICATION_ID)
+        val notification = NotificationCompat.Builder(context, FOCUS_COMPLETE_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Focus session complete")
+            .setContentText("Your focus timer is done.")
+            .setContentIntent(focusNotificationIntent())
+            .setAutoCancel(true)
+            .setDefaults(NotificationCompat.DEFAULT_SOUND or NotificationCompat.DEFAULT_VIBRATE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .build()
+        NotificationManagerCompat.from(context).notify(FOCUS_COMPLETE_NOTIFICATION_ID, notification)
+        call.resolve()
+    }
+
+    @PluginMethod
+    fun cancelFocusTimerNotification(call: PluginCall) {
+        NotificationManagerCompat.from(context).cancel(FOCUS_TIMER_NOTIFICATION_ID)
+        call.resolve()
+    }
+
+    private fun focusTimerMinutes(call: PluginCall): Pair<Int, Int>? {
+        val remainingMinutes = call.getInt("remainingMinutes")
+        val totalMinutes = call.getInt("totalMinutes")
+        if (remainingMinutes == null || totalMinutes == null ||
+            totalMinutes !in 1..120 || remainingMinutes !in 0..totalMinutes
+        ) {
+            call.reject("Focus timer minutes must be between 0 and 120.")
+            return null
+        }
+        return Pair(remainingMinutes, totalMinutes)
+    }
+
+    private fun notificationsAllowed(call: PluginCall): Boolean {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            getPermissionState("notifications") != PermissionState.GRANTED
+        ) {
+            call.reject("Notification permission is required for focus timer alerts.")
+            return false
+        }
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            call.reject("Enable notifications for Glacier to receive focus timer alerts.")
+            return false
+        }
+        return true
+    }
+
+    private fun showFocusTimerProgress(call: PluginCall, remainingMinutes: Int, totalMinutes: Int) {
+        if (!notificationsAllowed(call)) return
+        ensureFocusNotificationChannels()
+        val notification = NotificationCompat.Builder(context, FOCUS_TIMER_CHANNEL_ID)
+            .setSmallIcon(R.mipmap.ic_launcher)
+            .setContentTitle("Glacier focus timer")
+            .setContentText("$remainingMinutes / $totalMinutes minutes remaining")
+            .setContentIntent(focusNotificationIntent())
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setProgress(totalMinutes, totalMinutes - remainingMinutes, false)
+            .build()
+        NotificationManagerCompat.from(context).notify(FOCUS_TIMER_NOTIFICATION_ID, notification)
+        call.resolve()
+    }
+
+    private fun ensureFocusNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        manager.createNotificationChannel(
+            NotificationChannel(
+                FOCUS_TIMER_CHANNEL_ID,
+                "Focus timer",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "Shows the time remaining in your focus session"
+                setSound(null, null)
+            }
+        )
+        manager.createNotificationChannel(
+            NotificationChannel(
+                FOCUS_COMPLETE_CHANNEL_ID,
+                "Focus timer alerts",
+                NotificationManager.IMPORTANCE_HIGH
+            ).apply {
+                description = "Sounds when a focus session is complete"
+                enableVibration(true)
+                setSound(
+                    RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                        .build()
+                )
+            }
+        )
+    }
+
+    private fun focusNotificationIntent(): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java)
+        return PendingIntent.getActivity(
+            context,
+            FOCUS_NOTIFICATION_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     @PluginMethod
@@ -302,5 +458,13 @@ class GlacierPlugin : Plugin() {
         val result = JSObject()
         result.put("opened", opened)
         call.resolve(result)
+    }
+
+    companion object {
+        private const val FOCUS_TIMER_NOTIFICATION_ID = 43
+        private const val FOCUS_COMPLETE_NOTIFICATION_ID = 44
+        private const val FOCUS_NOTIFICATION_REQUEST_CODE = 43
+        private const val FOCUS_TIMER_CHANNEL_ID = "focus_timer"
+        private const val FOCUS_COMPLETE_CHANNEL_ID = "focus_timer_complete"
     }
 }

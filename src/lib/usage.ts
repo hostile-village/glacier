@@ -1,4 +1,4 @@
-import { clampLimitMinutes } from './storage'
+import { clampLimitMinutes, type FocusPauseApps } from './storage'
 
 export interface NativeUsageStat {
   appName: string
@@ -51,6 +51,19 @@ export interface AppUsageSuggestion {
 }
 
 export const TOP_ROWS = 6
+
+export function buildFocusPauseAppList(
+  focusPauseApps: FocusPauseApps,
+  catalog: CatalogApp[],
+  blockAllAppsInFocusMode = false,
+): CatalogApp[] {
+  return catalog
+    .filter(
+      (app) =>
+        !app.whitelisted && (blockAllAppsInFocusMode || focusPauseApps[app.packageName] === true),
+    )
+    .sort((a, b) => a.label.localeCompare(b.label))
+}
 
 const PALETTE = [
   '#ef799b',

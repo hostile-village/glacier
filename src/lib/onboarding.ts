@@ -5,6 +5,7 @@ export const ONBOARDING_ANSWERS_STORAGE_KEY = 'glacier_onboarding_answers_v1'
 
 export type OnboardingAnswers = {
   batteryOptimizationOffRequested: boolean
+  blockAllAppsInFocusMode: boolean
 }
 
 export async function hasCompletedOnboarding(): Promise<boolean> {
@@ -17,12 +18,20 @@ export async function saveOnboardingAnswers(answers: OnboardingAnswers): Promise
 
 export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
   const raw = await getItem(ONBOARDING_ANSWERS_STORAGE_KEY)
-  if (!raw) return { batteryOptimizationOffRequested: false }
+  if (!raw) {
+    return {
+      batteryOptimizationOffRequested: false,
+      blockAllAppsInFocusMode: false,
+    }
+  }
 
   try {
     const parsed: unknown = JSON.parse(raw)
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
-      return { batteryOptimizationOffRequested: false }
+      return {
+        batteryOptimizationOffRequested: false,
+        blockAllAppsInFocusMode: false,
+      }
     }
     return {
       batteryOptimizationOffRequested:
@@ -30,9 +39,16 @@ export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
         typeof parsed.batteryOptimizationOffRequested === 'boolean'
           ? parsed.batteryOptimizationOffRequested
           : false,
+      blockAllAppsInFocusMode:
+        'blockAllAppsInFocusMode' in parsed && typeof parsed.blockAllAppsInFocusMode === 'boolean'
+          ? parsed.blockAllAppsInFocusMode
+          : false,
     }
   } catch {
-    return { batteryOptimizationOffRequested: false }
+    return {
+      batteryOptimizationOffRequested: false,
+      blockAllAppsInFocusMode: false,
+    }
   }
 }
 

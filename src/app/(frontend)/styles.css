@@ -748,9 +748,6 @@
   grid-template-columns: 1fr 1fr;
   gap: 16px;
 }
-.streak-panel {
-  grid-column: 1 / -1;
-}
 .home-leaderboard {
   margin-top: 16px;
 }
@@ -835,16 +832,6 @@
   border: 0;
   background: transparent;
 }
-.streak-list {
-  display: grid;
-  gap: 13px;
-  margin-top: 18px;
-}
-.streak-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
 .row-icon {
   width: 34px;
   height: 34px;
@@ -853,28 +840,6 @@
   color: #347c90;
   display: grid;
   place-items: center;
-}
-.streak-info {
-  flex: 1;
-}
-.streak-info > div:first-child {
-  display: flex;
-  justify-content: space-between;
-  font-size: 12px;
-  margin-bottom: 6px;
-}
-.streak-info span {
-  color: var(--blue-dark);
-  font-weight: 700;
-}
-.streak-days {
-  margin-left: auto;
-  color: var(--blue-dark);
-  font-size: 12px;
-  font-weight: 700;
-}
-.streak-track {
-  margin-top: 14px;
 }
 .mini-track {
   height: 4px;
@@ -2465,7 +2430,6 @@ body.glacier-maximized .bottom-nav {
 .dark-mode .drop-copy p {
   color: var(--muted);
 }
-.dark-mode .streak-info span,
 .dark-mode .eyebrow,
 .dark-mode .overline,
 .dark-mode .text-button {
@@ -2845,17 +2809,10 @@ body.glacier-maximized .bottom-nav {
     padding: 5px 7px;
     font-size: 9px;
   }
-  .content-grid .streak-row {
-    gap: 7px;
-  }
   .content-grid .row-icon {
     width: 28px;
     height: 28px;
     flex: 0 0 auto;
-  }
-  .content-grid .streak-info > div:first-child {
-    gap: 4px;
-    font-size: 10px;
   }
   .content-grid .bar-chart {
     gap: 5px;

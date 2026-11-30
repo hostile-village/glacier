@@ -876,6 +876,15 @@ export function ThreeGlacierScene({
       aria-label="Interactive 3D glacier with wandering penguins. Drag to rotate."
       role="application"
     >
+      <div className="pointer-events-none absolute top-3 left-3 z-10">
+        <span
+          aria-atomic="true"
+          aria-live="polite"
+          className="rounded-full bg-white/75 px-3 py-1.5 text-xs font-bold text-[#1e3f54] shadow-sm backdrop-blur-md"
+        >
+          {exactPenguinCount} {exactPenguinCount === 1 ? 'penguin' : 'penguins'}
+        </span>
+      </div>
       <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center justify-center">
         <span
           className={`rounded-full bg-white/75 px-2.5 py-1 text-[10px] font-bold text-[#1e3f54] shadow-sm backdrop-blur-md transition-opacity duration-300 ${dragHintHidden ? 'opacity-0' : ''}`}

@@ -53,6 +53,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [apps, setApps] = useState<CatalogApp[]>([])
   const [suggestions, setSuggestions] = useState<AppUsageSuggestion[]>([])
   const [limits, setLimits] = useState<AppLimits>({})
+  const [limitsConfirmationReady, setLimitsConfirmationReady] = useState(false)
   const [minuteInputs, setMinuteInputs] = useState<Record<string, string>>({})
   const [appSearch, setAppSearch] = useState('')
   const [focusTasks, setFocusTasks] = useState<FocusTask[]>([])
@@ -67,6 +68,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [editingTaskEstimate, setEditingTaskEstimate] = useState('')
   const [editingTaskDueDate, setEditingTaskDueDate] = useState('')
   const [batteryOptimizationOffRequested, setBatteryOptimizationOffRequested] = useState(false)
+  const [blockAllAppsInFocusMode, setBlockAllAppsInFocusMode] = useState(false)
   const [batteryOptimizationExempt, setBatteryOptimizationExempt] = useState(false)
   const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false)
   const [usageAccessGranted, setUsageAccessGranted] = useState(false)
@@ -103,6 +105,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         setApps(catalog)
         setLimits(savedLimits)
         setBatteryOptimizationOffRequested(answers.batteryOptimizationOffRequested)
+        setBlockAllAppsInFocusMode(answers.blockAllAppsInFocusMode)
         if (step === 1) {
           const status = await getWatcherStatus()
           if (active) {
@@ -197,6 +200,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   }, [step])
 
   function setAppLimit(packageName: string, value: number | null) {
+    setLimitsConfirmationReady(false)
     setLimits((current) => ({ ...current, [packageName]: value }))
     setMinuteInputs((current) => {
       if (value === null) {
@@ -292,13 +296,20 @@ export default function OnboardingQuestionnaire({ step }: Props) {
             return
           }
         }
-        router.push('/onboarding-suggestions')
+        router.replace('/onboarding-suggestions')
         return
       }
 
       if (step === 2 || step === 3) {
+        const hasLimits = Object.values(limits).some((limit) => typeof limit === 'number')
+        if (hasLimits && !limitsConfirmationReady) {
+          setLimitsConfirmationReady(true)
+          setSaving(false)
+          return
+        }
         await saveAppLimitsStrict(limits)
-        router.push(step === 2 ? '/onboarding-apps' : '/onboarding-questions-cont')
+        setLimitsConfirmationReady(false)
+        router.replace(step === 2 ? '/onboarding-apps' : '/onboarding-questions-cont')
       }
     } catch {
       setError('Your app limits could not be saved. Please try again.')
@@ -361,9 +372,12 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         nextTaskId: Math.max(localState.nextTaskId, nextTaskId),
       })
       await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(pauseSeconds))
-      await saveOnboardingAnswers({ batteryOptimizationOffRequested })
+      await saveOnboardingAnswers({
+        batteryOptimizationOffRequested,
+        blockAllAppsInFocusMode,
+      })
       await markOnboardingCompleted()
-      router.push('/')
+      router.replace('/')
     } catch {
       setError('Your answers could not be saved. Please try again.')
       setSaving(false)
@@ -399,14 +413,51 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           const app = appsByPackage.get(suggestion.packageName)
           return app ? [app] : []
         })
-      : filteredApps
+      : [...filteredApps].sort(
+          (a, b) => b.todayMinutes - a.todayMinutes || a.label.localeCompare(b.label),
+        )
   const studyLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(studyLengthMinutes))
+  const continueButton =
+    step < 4 ? (
+      <button
+        className={buttonClass}
+        disabled={
+          loading ||
+          saving ||
+          loadFailed ||
+          (step === 1 && native && (!watcherStarted || !watcherPermissionsGranted)) ||
+          (step === 2 && usageAccessUnavailable)
+        }
+        onClick={() => void continueToNextStep()}
+        type="button"
+      >
+        {saving
+          ? 'Saving…'
+          : limitsConfirmationReady
+            ? 'Are you sure? Save these limits'
+            : step === 2
+              ? 'Continue to all apps'
+              : 'Continue'}
+      </button>
+    ) : (
+      <button
+        className={buttonClass}
+        disabled={loading || saving || loadFailed}
+        onClick={() => void finishOnboarding()}
+        type="button"
+      >
+        {saving ? 'Saving…' : 'Continue to Glacier'}
+      </button>
+    )
 
   return (
     <main className="min-h-screen bg-white px-5 py-8 text-[#102d3b] sm:py-12">
       <section className="mx-auto flex min-h-[calc(100vh-4rem)] w-full flex-col sm:min-h-[calc(100vh-6rem)]">
-        <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300 to-cyan-600 text-xl font-extrabold text-white">
-          G
+        <div className="flex items-center justify-between">
+          <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300 to-cyan-600 text-xl font-extrabold text-white">
+            G
+          </div>
+          {step === 3 && continueButton}
         </div>
         <div className="mt-10">
           <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-cyan-700">
@@ -423,7 +474,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           </h1>
           <p className="mt-4 text-sm leading-6 text-slate-600">
             {step === 1
-              ? 'Enable the permissions Glacier needs and start the app watcher before continuing.'
+              ? 'Allow two permissions and start the watcher.'
               : step === 2
                 ? 'These apps stood out in your past week. Suggested daily limits are half your average daily usage.'
                 : step === 3
@@ -443,18 +494,41 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 App watcher permissions
               </legend>
               <p className="text-sm leading-5 text-slate-700">
-                Allow these Android special-access permissions so Glacier can detect distracting
-                apps and show its pause screen.
+                Allow both so Glacier can detect distracting apps and show its pause screen.
               </p>
               <div className="mt-3 space-y-3">
-                <div className="rounded-xl border border-slate-200 p-3">
+                <div
+                  className={`rounded-xl border p-3 ${
+                    overlayPermissionGranted
+                      ? 'border-emerald-300 bg-emerald-50'
+                      : 'border-slate-200'
+                  }`}
+                >
                   <strong className="block text-sm">Display over other apps</strong>
                   <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Lets Glacier show the pause screen over a distracting app.
+                    Shows Glacier’s pause screen over other apps.
                   </p>
                   {overlayPermissionGranted ? (
-                    <p className="mt-2 text-xs font-bold text-emerald-800">
-                      Permission is enabled.
+                    <p
+                      className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800"
+                      role="status"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        className="size-5 shrink-0"
+                        fill="none"
+                        viewBox="0 0 20 20"
+                      >
+                        <circle cx="10" cy="10" r="9" fill="currentColor" />
+                        <path
+                          d="m5.5 10 3 3 6-6"
+                          stroke="white"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                        />
+                      </svg>
+                      Permission enabled
                     </p>
                   ) : (
                     <button
@@ -462,18 +536,40 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                       onClick={() => void openWatcherPermissionSettings('overlay')}
                       type="button"
                     >
-                      Open Display over other apps settings
+                      Enable permission
                     </button>
                   )}
                 </div>
-                <div className="rounded-xl border border-slate-200 p-3">
+                <div
+                  className={`rounded-xl border p-3 ${
+                    usageAccessGranted ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'
+                  }`}
+                >
                   <strong className="block text-sm">Usage access</strong>
                   <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Lets Glacier read app usage data to detect which app is open.
+                    Detects which app is open.
                   </p>
                   {usageAccessGranted ? (
-                    <p className="mt-2 text-xs font-bold text-emerald-800">
-                      Permission is enabled.
+                    <p
+                      className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800"
+                      role="status"
+                    >
+                      <svg
+                        aria-hidden="true"
+                        className="size-5 shrink-0"
+                        fill="none"
+                        viewBox="0 0 20 20"
+                      >
+                        <circle cx="10" cy="10" r="9" fill="currentColor" />
+                        <path
+                          d="m5.5 10 3 3 6-6"
+                          stroke="white"
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth="2"
+                        />
+                      </svg>
+                      Permission enabled
                     </p>
                   ) : (
                     <button
@@ -481,7 +577,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                       onClick={() => void openWatcherPermissionSettings('usage')}
                       type="button"
                     >
-                      Open Usage access settings
+                      Enable permission
                     </button>
                   )}
                 </div>
@@ -494,8 +590,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                   Start the app watcher
                 </legend>
                 <p className="text-sm leading-5 text-slate-700">
-                  Start Glacier’s watcher now. Both permissions above must be enabled before you can
-                  start it and continue setup.
+                  Start the watcher after enabling both permissions.
                 </p>
                 <button
                   className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:hover:bg-slate-300"
@@ -522,12 +617,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 Battery optimization
               </legend>
               <p className="text-sm leading-5 text-slate-700">
-                Would you like to turn off battery optimization for Glacier so Android keeps the app
-                watcher running reliably?
+                Turn off battery optimization to help keep the watcher running.
               </p>
               {batteryOptimizationExempt ? (
                 <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
-                  Battery optimization is off for Glacier.
+                  Battery optimization is off.
                 </p>
               ) : (
                 <div className="mt-3 flex flex-col gap-2">
@@ -536,7 +630,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                     onClick={() => void openBatteryOptimizationSettings()}
                     type="button"
                   >
-                    Yes, open Android battery settings
+                    Open battery settings
                   </button>
                   <button
                     className="rounded-xl border border-slate-300 px-4 py-3 text-xs font-extrabold text-slate-600"
@@ -564,6 +658,12 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 </button>
               </div>
             ) : null}
+            {Object.values(limits).some((limit) => typeof limit === 'number') && (
+              <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+                To raise or remove a limit later, you’ll need permission from a friend outside
+                Glacier. Review your choices before continuing.
+              </p>
+            )}
             {step === 3 && apps.length > 0 && (
               <input
                 aria-label="Search apps"
@@ -625,6 +725,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                             }))
                             const nextValue = Number(nextInput)
                             if (nextInput && nextValue >= 5 && nextValue <= 240) {
+                              setLimitsConfirmationReady(false)
                               setLimits((current) => ({
                                 ...current,
                                 [app.packageName]: nextValue,
@@ -664,6 +765,37 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           </div>
         ) : (
           <div className="mt-7 space-y-5">
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">Focus mode</legend>
+              <p className="text-sm leading-5 text-slate-700">
+                do you want all apps (except whitelisted ones) to be blocked by default when you're
+                in focus mode?
+              </p>
+              <p className="mt-2 text-xs leading-5 text-slate-500">
+                When enabled, opening any non-whitelisted app during a Focus session brings up
+                Glacier’s pause screen.
+              </p>
+              <div className="mt-3 flex gap-4">
+                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                  <input
+                    checked={blockAllAppsInFocusMode}
+                    name="block-all-apps-in-focus-mode"
+                    onChange={() => setBlockAllAppsInFocusMode(true)}
+                    type="radio"
+                  />
+                  Yes
+                </label>
+                <label className="flex items-center gap-2 text-sm font-semibold text-slate-700">
+                  <input
+                    checked={!blockAllAppsInFocusMode}
+                    name="block-all-apps-in-focus-mode"
+                    onChange={() => setBlockAllAppsInFocusMode(false)}
+                    type="radio"
+                  />
+                  No
+                </label>
+              </div>
+            </fieldset>
             <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
               <legend className="px-1 text-xs font-bold text-slate-600">Study preferences</legend>
               <div className="space-y-3">
@@ -889,33 +1021,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           </button>
         )}
 
-        <div className="mt-auto flex flex-col gap-3 pt-8">
-          {step < 4 ? (
-            <button
-              className={buttonClass}
-              disabled={
-                loading ||
-                saving ||
-                loadFailed ||
-                (step === 1 && native && (!watcherStarted || !watcherPermissionsGranted)) ||
-                (step === 2 && usageAccessUnavailable)
-              }
-              onClick={() => void continueToNextStep()}
-              type="button"
-            >
-              {saving ? 'Saving…' : step === 2 ? 'Continue to all apps' : 'Continue'}
-            </button>
-          ) : (
-            <button
-              className={buttonClass}
-              disabled={loading || saving || loadFailed}
-              onClick={() => void finishOnboarding()}
-              type="button"
-            >
-              {saving ? 'Saving…' : 'Continue to Glacier'}
-            </button>
-          )}
-        </div>
+        {step !== 3 && <div className="mt-auto flex flex-col gap-3 pt-8">{continueButton}</div>}
       </section>
     </main>
   )

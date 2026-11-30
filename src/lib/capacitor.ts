@@ -25,6 +25,16 @@ export interface GlacierPlugin {
   openOverlaySettings(): Promise<{ opened: boolean }>
   openUsageAccessSettings(): Promise<{ opened: boolean }>
   requestBatteryOptimizationExemption(): Promise<{ opened: boolean }>
+  startFocusTimerNotification(options: {
+    remainingMinutes: number
+    totalMinutes: number
+  }): Promise<void>
+  updateFocusTimerNotification(options: {
+    remainingMinutes: number
+    totalMinutes: number
+  }): Promise<void>
+  completeFocusTimerNotification(): Promise<void>
+  cancelFocusTimerNotification(): Promise<void>
 }
 
 // Capacitor 8 proxy — the only door into the native Glacier plugin.
@@ -32,6 +42,84 @@ export interface GlacierPlugin {
 const Glacier = registerPlugin<GlacierPlugin>('Glacier')
 
 const WEB_FALLBACK: PlatformInfo = { platform: 'web', sdkVersion: null, model: null }
+let browserFocusNotification: Notification | null = null
+let browserNotificationPermissionRequest: Promise<NotificationPermission> | null = null
+
+export async function requestFocusTimerNotificationPermission(): Promise<void> {
+  if (Capacitor.isNativePlatform()) return
+  if (typeof window === 'undefined' || !('Notification' in window)) return
+
+  if (Notification.permission === 'default') {
+    browserNotificationPermissionRequest ??= Notification.requestPermission().finally(() => {
+      browserNotificationPermissionRequest = null
+    })
+    await browserNotificationPermissionRequest
+  }
+  if (Notification.permission !== 'granted') {
+    throw new Error('Allow notifications to receive focus timer alerts.')
+  }
+}
+
+async function showBrowserFocusNotification(title: string, body: string): Promise<void> {
+  if (typeof window === 'undefined' || !('Notification' in window)) return
+
+  await requestFocusTimerNotificationPermission()
+
+  browserFocusNotification?.close()
+  browserFocusNotification = new Notification(title, {
+    body,
+    tag: 'glacier-focus-timer',
+    silent: true,
+  })
+}
+
+export async function startFocusTimerNotification(
+  remainingMinutes: number,
+  totalMinutes: number,
+): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await Glacier.startFocusTimerNotification({ remainingMinutes, totalMinutes })
+    return
+  }
+  await showBrowserFocusNotification(
+    'Glacier focus timer',
+    `${remainingMinutes} / ${totalMinutes} minutes remaining`,
+  )
+}
+
+export async function updateFocusTimerNotification(
+  remainingMinutes: number,
+  totalMinutes: number,
+): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await Glacier.updateFocusTimerNotification({ remainingMinutes, totalMinutes })
+    return
+  }
+  await showBrowserFocusNotification(
+    'Glacier focus timer',
+    `${remainingMinutes} / ${totalMinutes} minutes remaining`,
+  )
+}
+
+export async function completeFocusTimerNotification(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await Glacier.completeFocusTimerNotification()
+    return
+  }
+  if (typeof window === 'undefined' || !('Notification' in window)) return
+  browserFocusNotification?.close()
+  browserFocusNotification = null
+  await showBrowserFocusNotification('Focus session complete', 'Your focus timer is done.')
+}
+
+export async function cancelFocusTimerNotification(): Promise<void> {
+  if (Capacitor.isNativePlatform()) {
+    await Glacier.cancelFocusTimerNotification()
+    return
+  }
+  browserFocusNotification?.close()
+  browserFocusNotification = null
+}
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {
   if (!Capacitor.isNativePlatform()) return WEB_FALLBACK

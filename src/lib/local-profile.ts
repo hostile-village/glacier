@@ -110,7 +110,7 @@ export type LocalUserState = {
   darkMode: boolean
 }
 
-export const STUDY_LENGTH_PRESETS = [15, 30, 45, 60, 75, 90, 105, 120]
+export const STUDY_LENGTH_PRESETS = [15, 25, 30, 45, 60, 75, 90, 105, 120]
 
 export const DEFAULT_LOCAL_USER_STATE: LocalUserState = {
   currentUser: DEFAULT_CURRENT_USER,
@@ -138,12 +138,9 @@ export async function loadLocalUserState(): Promise<LocalUserState> {
 
     const currentUser: SocialUser = {
       id: typeof user?.id === 'string' && user.id ? user.id : DEFAULT_CURRENT_USER.id,
-      name:
-        typeof user?.name === 'string' && user.name.trim()
-          ? user.name.slice(0, 60)
-          : DEFAULT_CURRENT_USER.name,
+      name: typeof user?.name === 'string' ? user.name.slice(0, 60) : DEFAULT_CURRENT_USER.name,
       username:
-        typeof user?.username === 'string' && user.username.trim()
+        typeof user?.username === 'string'
           ? user.username.trim().toLowerCase().slice(0, 40)
           : DEFAULT_CURRENT_USER.username,
       avatarColor:

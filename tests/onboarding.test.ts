@@ -25,14 +25,18 @@ describe('onboarding storage', () => {
     vi.unstubAllGlobals()
   })
 
-  it('stores the battery optimization preference and reads it back', async () => {
-    await saveOnboardingAnswers({ batteryOptimizationOffRequested: true })
+  it('stores onboarding preferences and reads them back', async () => {
+    await saveOnboardingAnswers({
+      batteryOptimizationOffRequested: true,
+      blockAllAppsInFocusMode: true,
+    })
 
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: true,
+      blockAllAppsInFocusMode: true,
     })
     expect(store.get(ONBOARDING_ANSWERS_STORAGE_KEY)).toBe(
-      '{"batteryOptimizationOffRequested":true}',
+      '{"batteryOptimizationOffRequested":true,"blockAllAppsInFocusMode":true}',
     )
   })
 
@@ -40,6 +44,7 @@ describe('onboarding storage', () => {
     store.set(ONBOARDING_ANSWERS_STORAGE_KEY, 'not json')
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: false,
+      blockAllAppsInFocusMode: false,
     })
   })
 
@@ -50,6 +55,7 @@ describe('onboarding storage', () => {
     )
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: true,
+      blockAllAppsInFocusMode: false,
     })
   })
 

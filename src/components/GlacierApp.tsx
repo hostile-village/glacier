@@ -26,6 +26,7 @@ import {
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
 import { loadPenguinCollection, savePenguinCollection } from '@/lib/penguins'
+import { loadOnboardingAnswers } from '@/lib/onboarding'
 import {
   EMPTY_FOCUS_REWARD_PROGRESS,
   MINUTES_PER_FOCUS_REWARD,
@@ -44,6 +45,7 @@ import {
   saveAppLimits,
   saveFocusPauseApps,
   setFocusSessionActive,
+  type FocusPauseApps,
 } from '@/lib/storage'
 import {
   LimitRequestError,
@@ -65,7 +67,17 @@ import {
   type PendingLimitRequest,
   type PendingLimitRequests,
 } from '@/lib/app-limit-accountability'
-import { getAppCatalog, getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
+import {
+  cancelFocusTimerNotification,
+  completeFocusTimerNotification,
+  getAppCatalog,
+  getUsageData,
+  getWhitelist,
+  openUsageAccessSettings,
+  requestFocusTimerNotificationPermission,
+  startFocusTimerNotification,
+  updateFocusTimerNotification,
+} from '@/lib/capacitor'
 import { EMPTY_WHITELIST, isWhitelisted, toWhitelist, type Whitelist } from '@/lib/whitelist'
 import {
   buildUsageList,
@@ -76,6 +88,7 @@ import {
   type UsageRow,
   type UsageSummary,
   TOP_ROWS,
+  buildFocusPauseAppList,
 } from '@/lib/usage'
 import { Capacitor } from '@capacitor/core'
 import { App as CapacitorApp } from '@capacitor/app'
@@ -495,6 +508,7 @@ function FocusPage({
   onOpenAppLimits,
   sessionActive,
   sessionLengthMinutes,
+  isVisible,
 }: {
   focusTasks: FocusTask[]
   focusRewardProgress: FocusRewardProgress
@@ -509,6 +523,7 @@ function FocusPage({
   onOpenAppLimits: () => void
   sessionActive: boolean
   sessionLengthMinutes: number
+  isVisible: boolean
 }) {
   const [secondsLeft, setSecondsLeft] = useState(25 * 60)
   const [isRunning, setIsRunning] = useState(false)
@@ -523,11 +538,54 @@ function FocusPage({
   const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
   const [progressedSessionTasks, setProgressedSessionTasks] = useState<Set<number>>(() => new Set())
   const [sessionDurationMinutes, setSessionDurationMinutes] = useState(25)
+  const [focusPauseApps, setFocusPauseApps] = useState<FocusPauseApps>({})
+  const [focusPauseCatalog, setFocusPauseCatalog] = useState<CatalogApp[]>([])
+  const [blockAllAppsInFocusMode, setBlockAllAppsInFocusMode] = useState(false)
+  const [focusPauseAppsLoaded, setFocusPauseAppsLoaded] = useState(false)
+  const [focusPauseAppsError, setFocusPauseAppsError] = useState<string | null>(null)
+  const [focusPausePopupOpen, setFocusPausePopupOpen] = useState(false)
+  const [focusNotificationReady, setFocusNotificationReady] = useState(false)
+  const [focusNotificationError, setFocusNotificationError] = useState<string | null>(null)
   const sessionId = useRef<string | null>(null)
   const sessionStartedAt = useRef(0)
   const sessionLoggedSeconds = useRef(0)
+  const timerAudioContext = useRef<AudioContext | null>(null)
+  const remainingMinutes = Math.ceil(Math.max(0, secondsLeft) / 60)
   const completedAllSessionTasks =
     sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
+  const appsPausedDuringFocus = useMemo(
+    () => buildFocusPauseAppList(focusPauseApps, focusPauseCatalog, blockAllAppsInFocusMode),
+    [blockAllAppsInFocusMode, focusPauseApps, focusPauseCatalog],
+  )
+
+  useEffect(() => {
+    if (!isVisible) {
+      setFocusPausePopupOpen(false)
+      return
+    }
+
+    let cancelled = false
+    setFocusPauseAppsLoaded(false)
+    setFocusPauseAppsError(null)
+    void Promise.all([loadFocusPauseApps(), getAppCatalog(), loadOnboardingAnswers()])
+      .then(([apps, catalog, onboardingAnswers]) => {
+        if (cancelled) return
+        setFocusPauseApps(apps)
+        setFocusPauseCatalog(catalog)
+        setBlockAllAppsInFocusMode(onboardingAnswers.blockAllAppsInFocusMode)
+        setFocusPauseAppsLoaded(true)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setFocusPauseAppsError(
+          error instanceof Error ? error.message : 'Focus-paused apps could not be loaded.',
+        )
+        setFocusPauseAppsLoaded(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isVisible])
 
   const resetFocusSession = () => {
     const elapsedSeconds = Math.min(
@@ -544,6 +602,7 @@ function FocusPage({
     setIsSessionActive(false)
     setSecondsLeft(25 * 60)
     setSessionDurationMinutes(25)
+    setFocusNotificationReady(false)
     setSessionTasks([])
     setCompletedSessionTasks(new Set())
     setProgressedSessionTasks(new Set())
@@ -559,9 +618,50 @@ function FocusPage({
 
   useEffect(() => {
     if (!isSessionActive || !isRunning) return
-    const interval = window.setInterval(() => setSecondsLeft((value) => value - 1), 1000)
+    const interval = window.setInterval(
+      () => setSecondsLeft((value) => Math.max(0, value - 1)),
+      1000,
+    )
     return () => window.clearInterval(interval)
   }, [isRunning, isSessionActive])
+
+  useEffect(() => {
+    if (!isSessionActive) {
+      setFocusNotificationReady(false)
+      void cancelFocusTimerNotification().catch((error: unknown) => {
+        console.error('Could not clear the focus timer notification.', error)
+      })
+      return
+    }
+
+    setFocusNotificationError(null)
+    let cancelled = false
+    void startFocusTimerNotification(remainingMinutes, sessionDurationMinutes)
+      .then(() => {
+        if (!cancelled) setFocusNotificationReady(true)
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        setFocusNotificationError(
+          error instanceof Error ? error.message : 'Focus timer notifications are unavailable.',
+        )
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [isSessionActive])
+
+  useEffect(() => {
+    if (!isSessionActive || !focusNotificationReady) return
+    void updateFocusTimerNotification(remainingMinutes, sessionDurationMinutes).catch(
+      (error: unknown) => {
+        setFocusNotificationReady(false)
+        setFocusNotificationError(
+          error instanceof Error ? error.message : 'Focus timer notifications are unavailable.',
+        )
+      },
+    )
+  }, [focusNotificationReady, isSessionActive, remainingMinutes, sessionDurationMinutes])
 
   useEffect(() => {
     if (!isSessionActive || !sessionId.current) return
@@ -577,8 +677,43 @@ function FocusPage({
   }, [isSessionActive, onFocusWorkLogged, secondsLeft, sessionDurationMinutes])
 
   useEffect(() => {
-    if (isSessionActive && (secondsLeft <= 0 || completedAllSessionTasks)) resetFocusSession()
+    if (isSessionActive && (secondsLeft <= 0 || completedAllSessionTasks)) {
+      void completeFocusTimerNotification().catch((error: unknown) => {
+        setFocusNotificationError(
+          error instanceof Error ? error.message : 'The focus completion alert could not be sent.',
+        )
+      })
+      if (!Capacitor.isNativePlatform()) playFocusTimerSound()
+      resetFocusSession()
+    }
   }, [completedAllSessionTasks, isSessionActive, resetFocusSession, secondsLeft])
+
+  useEffect(
+    () => () => {
+      void timerAudioContext.current?.close()
+    },
+    [],
+  )
+
+  const playFocusTimerSound = () => {
+    if (Capacitor.isNativePlatform() || typeof window === 'undefined') return
+    const AudioContextConstructor = window.AudioContext
+    if (!AudioContextConstructor) return
+
+    const audioContext =
+      timerAudioContext.current ?? (timerAudioContext.current = new AudioContextConstructor())
+    const oscillator = audioContext.createOscillator()
+    const volume = audioContext.createGain()
+    const now = audioContext.currentTime
+    oscillator.frequency.value = 880
+    volume.gain.setValueAtTime(0.001, now)
+    volume.gain.exponentialRampToValueAtTime(0.2, now + 0.03)
+    volume.gain.exponentialRampToValueAtTime(0.001, now + 0.55)
+    oscillator.connect(volume)
+    volume.connect(audioContext.destination)
+    oscillator.start(now)
+    oscillator.stop(now + 0.56)
+  }
 
   const addFocusTask = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -637,6 +772,18 @@ function FocusPage({
         : `${Date.now()}-${Math.random().toString(36).slice(2)}`
     sessionStartedAt.current = Date.now()
     sessionLoggedSeconds.current = 0
+    void requestFocusTimerNotificationPermission().catch((error: unknown) => {
+      setFocusNotificationError(
+        error instanceof Error ? error.message : 'Focus timer notifications are unavailable.',
+      )
+    })
+    if (!Capacitor.isNativePlatform() && typeof window !== 'undefined' && window.AudioContext) {
+      const audioContext =
+        timerAudioContext.current ?? (timerAudioContext.current = new window.AudioContext())
+      void audioContext.resume().catch((error: unknown) => {
+        console.error('Could not enable the focus timer sound.', error)
+      })
+    }
     setIsRunning(true)
     setIsSessionActive(true)
     onSessionChange(true)
@@ -701,10 +848,19 @@ function FocusPage({
           <section className="timer-card session-active">
             <div className="focus-active-session">
               <div className="timer-card-top">
-                <span className="timer-status">
-                  <i className={isRunning ? 'live' : ''} />
-                  {secondsLeft <= 0 ? 'Focus session complete' : 'Focus session in progress'}
-                </span>
+                <div className="flex flex-wrap items-center gap-3">
+                  <span className="timer-status">
+                    <i className={isRunning ? 'live' : ''} />
+                    {secondsLeft <= 0 ? 'Focus session complete' : 'Focus session in progress'}
+                  </span>
+                  <button
+                    className="rounded-full border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 text-xs font-bold text-[var(--ink)] transition-colors hover:border-cyan-400"
+                    onClick={() => setFocusPausePopupOpen(true)}
+                    type="button"
+                  >
+                    Paused apps ({appsPausedDuringFocus.length})
+                  </button>
+                </div>
                 <button
                   aria-label="Reset focus session"
                   className="session-reset-button"
@@ -715,6 +871,21 @@ function FocusPage({
                   <Icon name="reset" size={15} />
                 </button>
               </div>
+              <p
+                className="rounded-xl border border-cyan-200 bg-cyan-50 px-4 py-2 text-center text-sm font-bold text-cyan-900"
+                role="status"
+                aria-live="polite"
+              >
+                {remainingMinutes} minutes remaining / {sessionDurationMinutes} total minutes
+              </p>
+              {focusNotificationError && (
+                <p
+                  className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
+                  role="alert"
+                >
+                  {focusNotificationError}
+                </p>
+              )}
               <div
                 className="focus-dial"
                 style={
@@ -733,6 +904,15 @@ function FocusPage({
               </div>
             </div>
           </section>
+        )}
+
+        {!isSessionActive && focusNotificationError && (
+          <p
+            className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
+            role="alert"
+          >
+            {focusNotificationError}
+          </p>
         )}
 
         <section className="task-manager-card">
@@ -895,6 +1075,86 @@ function FocusPage({
           </button>
         </p>
       </div>
+      {focusPausePopupOpen &&
+        isSessionActive &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[140] grid place-items-center bg-[#102d3b]/45 p-4 backdrop-blur-sm"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setFocusPausePopupOpen(false)
+            }}
+            role="presentation"
+          >
+            <section
+              aria-labelledby="focus-paused-apps-title"
+              aria-modal="true"
+              className="w-full max-w-sm rounded-[28px] border border-white/80 bg-[var(--card)] p-6 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)]"
+              role="dialog"
+            >
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2
+                    className="font-[Manrope] text-xl font-extrabold tracking-[-.03em]"
+                    id="focus-paused-apps-title"
+                  >
+                    Apps paused during Focus
+                  </h2>
+                  <p className="mt-1 text-sm text-[var(--muted)]">
+                    {blockAllAppsInFocusMode
+                      ? 'All apps except whitelisted apps pause while your focus session is active.'
+                      : 'These apps are set to pause while your focus session is active.'}
+                  </p>
+                </div>
+                <button
+                  aria-label="Close paused apps"
+                  className="grid h-8 w-8 shrink-0 place-items-center rounded-full text-sm font-bold text-[var(--muted)] transition-colors hover:bg-[var(--ice)]"
+                  onClick={() => setFocusPausePopupOpen(false)}
+                  type="button"
+                >
+                  ✕
+                </button>
+              </div>
+              {focusPauseAppsError ? (
+                <p className="mt-5 rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-800">
+                  Could not load the paused app list: {focusPauseAppsError}
+                </p>
+              ) : !focusPauseAppsLoaded ? (
+                <p className="mt-5 text-sm text-[var(--muted)]">Loading paused apps…</p>
+              ) : appsPausedDuringFocus.length === 0 ? (
+                <p className="mt-5 rounded-xl bg-[var(--ice)] px-4 py-3 text-sm text-[var(--muted)]">
+                  {blockAllAppsInFocusMode
+                    ? 'No apps are available to pause.'
+                    : 'No apps are currently selected for Focus pausing.'}
+                </p>
+              ) : (
+                <ul className="mt-5 flex max-h-72 flex-col gap-2 overflow-y-auto">
+                  {appsPausedDuringFocus.map((app) => (
+                    <li
+                      className="flex items-center gap-3 rounded-xl bg-[var(--ice)] px-4 py-3 text-sm font-bold"
+                      key={app.packageName}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-cyan-100 text-xs font-extrabold text-cyan-800"
+                      >
+                        {markForLabel(app.label)}
+                      </span>
+                      {app.label}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <button
+                className="mt-5 w-full rounded-xl bg-cyan-700 px-4 py-3 text-sm font-extrabold text-white transition-colors hover:bg-cyan-800"
+                onClick={() => setFocusPausePopupOpen(false)}
+                type="button"
+              >
+                Close
+              </button>
+            </section>
+          </div>,
+          document.body,
+        )}
       {taskToRemove &&
         createPortal(
           <div
@@ -978,7 +1238,6 @@ function UsageContent({
   whitelist: Whitelist
   openEditorRequest: number
 }) {
-  const [isUsageExpanded, setIsUsageExpanded] = useState(false)
   const [limitsModalOpen, setLimitsModalOpen] = useState(false)
   const [limitSearchQuery, setLimitSearchQuery] = useState('')
   const [selectedLimitPackage, setSelectedLimitPackage] = useState<string | null>(null)
@@ -1029,7 +1288,6 @@ function UsageContent({
 
   useEffect(() => {
     if (openEditorRequest > 0) {
-      setIsUsageExpanded(true)
       setLimitsModalOpen(true)
     }
   }, [openEditorRequest])
@@ -1169,6 +1427,11 @@ function UsageContent({
     setSelectedLimitPackage(null)
   }
 
+  const cancelSelectedLimit = () => {
+    setDraftLimit(null)
+    setSelectedLimitPackage(null)
+  }
+
   const pollPendingRequests = async (manual = false) => {
     if (manual) {
       const now = Date.now()
@@ -1295,24 +1558,6 @@ function UsageContent({
     setSelectedLimitPackage(null)
   }
 
-  const expandUsage = () => {
-    setIsUsageExpanded(true)
-    window.setTimeout(() => {
-      document
-        .getElementById('usage-and-limits')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 0)
-  }
-
-  const collapseUsage = () => {
-    setIsUsageExpanded(false)
-    window.setTimeout(() => {
-      document
-        .getElementById('total-screen-time')
-        ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
-    }, 0)
-  }
-
   useEffect(() => {
     if (!limitsModalOpen) return
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -1336,7 +1581,7 @@ function UsageContent({
 
   return (
     <section className="home-usage">
-      <div className="usage-summary cursor-pointer" id="total-screen-time" onClick={expandUsage}>
+      <div className="usage-summary">
         <div className="usage-total">
           <span className="summary-label">Total screen time</span>
           <strong>{formatMinutes(displayTotalMinutes)}</strong>
@@ -1367,185 +1612,156 @@ function UsageContent({
           </div>
           <span className="usage-bars-note">Sample data — hourly breakdown</span>
         </div>
-        {!isUsageExpanded && (
-          <div className="col-span-full flex flex-wrap items-center justify-between gap-3 pt-1">
-            <button
-              aria-expanded={isUsageExpanded}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-cyan-100/80 transition hover:text-white"
-              onClick={(event) => {
-                event.stopPropagation()
-                expandUsage()
-              }}
-              type="button"
-            >
-              <Icon name="arrow-down" size={14} />
-              <span>Click to expand</span>
-            </button>
-            <button
-              className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/15 px-3 py-1.5 font-[Manrope] text-[11px] font-bold text-white backdrop-blur-sm transition hover:bg-white/25"
-              onClick={(event) => {
-                event.stopPropagation()
-                setLimitsModalOpen(true)
-              }}
-              type="button"
-            >
-              Edit app limits
-            </button>
-          </div>
-        )}
+        <div className="col-span-full flex justify-end pt-1">
+          <button
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/15 px-3 py-1.5 font-[Manrope] text-[11px] font-bold text-white backdrop-blur-sm transition hover:bg-white/25"
+            onClick={() => setLimitsModalOpen(true)}
+            type="button"
+          >
+            Edit app limits
+          </button>
+        </div>
       </div>
 
-      {isUsageExpanded && (
-        <section className="app-breakdown" id="usage-and-limits">
-          <div className="breakdown-heading">
-            <div>
-              <span className="eyebrow">Usage &amp; daily limits</span>
-              <h3>Your apps</h3>
+      <section className="app-breakdown" id="usage-and-limits">
+        <div className="breakdown-heading">
+          <div>
+            <span className="eyebrow">Usage &amp; daily limits</span>
+            <h3>Your apps</h3>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] text-[var(--muted)]">Today · {totalAppCount} apps</span>
+            <button
+              className="rounded-lg border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[10px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
+              onClick={() => setLimitsModalOpen(true)}
+              type="button"
+            >
+              Edit limits
+            </button>
+          </div>
+        </div>
+
+        {!capNative ? (
+          <div className="usage-list">
+            <div className="usage-entry">
+              <div className="usage-row usage-row-compact">
+                <span className="app-details">
+                  <span className="app-title-line">
+                    <strong>No app usage today</strong>
+                  </span>
+                </span>
+              </div>
             </div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] text-[var(--muted)]">Today · {totalAppCount} apps</span>
+          </div>
+        ) : !granted ? (
+          <div className="usage-list">
+            <div className="usage-entry">
+              <div className="usage-row usage-row-compact">
+                <span className="app-details">
+                  <span className="app-title-line">
+                    <strong>Usage access not granted</strong>
+                  </span>
+                  <span className="usage-meta">
+                    <small>Enable usage access to see your screen time</small>
+                  </span>
+                </span>
+              </div>
+            </div>
+            <div className="usage-entry">
               <button
-                className="rounded-lg border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[10px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
-                onClick={() => setLimitsModalOpen(true)}
+                className="usage-row usage-row-compact"
                 type="button"
+                onClick={() => {
+                  openUsageAccessSettings().catch(() => {})
+                }}
               >
-                Edit limits
+                <span className="app-details">
+                  <span className="app-title-line">
+                    <strong>Enable usage access</strong>
+                  </span>
+                </span>
+                <span className="usage-chevron">
+                  <Icon name="chevron" size={17} />
+                </span>
               </button>
             </div>
           </div>
+        ) : !hasApps ? (
+          <div className="usage-list">
+            <div className="usage-entry">
+              <div className="usage-row usage-row-compact">
+                <span className="app-details">
+                  <span className="app-title-line">
+                    <strong>No app usage today</strong>
+                  </span>
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div className="usage-list">
+              {liveRows.map((app, index) => {
+                const protectedApp = isWhitelisted(app.packageName, whitelist)
+                const limit = appLimits[app.packageName] ?? null
+                const percentage = limit === null ? 0 : Math.round((app.minutes / limit) * 100)
+                const exceeded = limit !== null && percentage > 100
+                const chartTodayValue =
+                  limit === null ? Math.min(Math.round((app.minutes / 120) * 100), 100) : percentage
 
-          {!capNative ? (
-            <div className="usage-list">
-              <div className="usage-entry">
-                <div className="usage-row usage-row-compact">
-                  <span className="app-details">
-                    <span className="app-title-line">
-                      <strong>No app usage today</strong>
-                    </span>
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : !granted ? (
-            <div className="usage-list">
-              <div className="usage-entry">
-                <div className="usage-row usage-row-compact">
-                  <span className="app-details">
-                    <span className="app-title-line">
-                      <strong>Usage access not granted</strong>
-                    </span>
-                    <span className="usage-meta">
-                      <small>Enable usage access to see your screen time</small>
-                    </span>
-                  </span>
-                </div>
-              </div>
-              <div className="usage-entry">
-                <button
-                  className="usage-row usage-row-compact"
-                  type="button"
-                  onClick={() => {
-                    openUsageAccessSettings().catch(() => {})
-                  }}
-                >
-                  <span className="app-details">
-                    <span className="app-title-line">
-                      <strong>Enable usage access</strong>
-                    </span>
-                  </span>
-                  <span className="usage-chevron">
-                    <Icon name="chevron" size={17} />
-                  </span>
-                </button>
-              </div>
-            </div>
-          ) : !hasApps ? (
-            <div className="usage-list">
-              <div className="usage-entry">
-                <div className="usage-row usage-row-compact">
-                  <span className="app-details">
-                    <span className="app-title-line">
-                      <strong>No app usage today</strong>
-                    </span>
-                  </span>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <>
-              <div className="usage-list">
-                {liveRows.map((app, index) => {
-                  const protectedApp = isWhitelisted(app.packageName, whitelist)
-                  const limit = appLimits[app.packageName] ?? null
-                  const percentage = limit === null ? 0 : Math.round((app.minutes / limit) * 100)
-                  const exceeded = limit !== null && percentage > 100
-                  const chartTodayValue =
-                    limit === null
-                      ? Math.min(Math.round((app.minutes / 120) * 100), 100)
-                      : percentage
-
-                  return (
-                    <div className="usage-entry" key={app.packageName}>
-                      <button
-                        className={`usage-row ${exceeded ? 'limit-exceeded' : ''}`}
-                        type="button"
-                      >
-                        <span className="usage-rank">{index + 1}</span>
-                        <span className="app-icon" style={{ background: app.color }}>
-                          {app.mark}
+                return (
+                  <div className="usage-entry" key={app.packageName}>
+                    <button
+                      className={`usage-row ${exceeded ? 'limit-exceeded' : ''}`}
+                      type="button"
+                    >
+                      <span className="usage-rank">{index + 1}</span>
+                      <span className="app-icon" style={{ background: app.color }}>
+                        {app.mark}
+                      </span>
+                      <span className="app-details">
+                        <span className="app-title-line">
+                          <strong>{app.name}</strong>
+                          <span className="usage-percentage">
+                            {limit === null ? 'No limit' : `${percentage}% used`}
+                          </span>
                         </span>
-                        <span className="app-details">
-                          <span className="app-title-line">
-                            <strong>{app.name}</strong>
-                            <span className="usage-percentage">
-                              {limit === null ? 'No limit' : `${percentage}% used`}
+                        <span className="usage-meta">
+                          <small>
+                            {app.time} used · {limit === null ? 'No limit' : `${limit}m limit`}
+                          </small>
+                          {exceeded && <span className="warning-label">Limit exceeded</span>}
+                          {protectedApp && (
+                            <span className="protected-label">
+                              <Icon name="shield" size={9} /> Protected
                             </span>
-                          </span>
-                          <span className="usage-meta">
-                            <small>
-                              {app.time} used · {limit === null ? 'No limit' : `${limit}m limit`}
-                            </small>
-                            {exceeded && <span className="warning-label">Limit exceeded</span>}
-                            {protectedApp && (
-                              <span className="protected-label">
-                                <Icon name="shield" size={9} /> Protected
-                              </span>
-                            )}
-                          </span>
-                          <span className="app-track">
-                            <span
-                              style={{
-                                width: limit === null ? '0%' : `${Math.min(percentage, 100)}%`,
-                                background: exceeded ? '#e45d5d' : app.color,
-                              }}
-                            />
-                          </span>
+                          )}
                         </span>
-                        <span className="usage-chevron">
-                          <Icon name="chevron" size={17} />
+                        <span className="app-track">
+                          <span
+                            style={{
+                              width: limit === null ? '0%' : `${Math.min(percentage, 100)}%`,
+                              background: exceeded ? '#e45d5d' : app.color,
+                            }}
+                          />
                         </span>
-                      </button>
-                    </div>
-                  )
-                })}
+                      </span>
+                      <span className="usage-chevron">
+                        <Icon name="chevron" size={17} />
+                      </span>
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+            {moreCount > 0 && (
+              <div className="text-center text-[10px] text-[var(--muted)] py-2">
+                + {moreCount} more apps not shown
               </div>
-              {moreCount > 0 && (
-                <div className="text-center text-[10px] text-[var(--muted)] py-2">
-                  + {moreCount} more apps not shown
-                </div>
-              )}
-            </>
-          )}
-
-          <button
-            className="usage-expand-button usage-collapse-button"
-            onClick={collapseUsage}
-            type="button"
-          >
-            <Icon name="chevron" size={14} /> Collapse
-          </button>
-        </section>
-      )}
+            )}
+          </>
+        )}
+      </section>
 
       {limitsModalOpen &&
         createPortal(
@@ -1573,7 +1789,7 @@ function UsageContent({
                   </h2>
                   <p className="mt-1 break-words text-xs text-[var(--muted)]">
                     {selectedLimitApp
-                      ? 'Adjust this app’s daily limit, then press Done or Back to apply it.'
+                      ? 'Adjust this app’s daily limit, then confirm below. Raising or removing it later requires permission from a friend outside Glacier.'
                       : 'Search and pick an app to edit its daily limit.'}
                   </p>
                 </div>
@@ -1599,10 +1815,10 @@ function UsageContent({
                     <div className="grid min-w-0 gap-5 px-4 py-5 sm:px-6">
                       <button
                         className="inline-flex w-fit items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-1.5 font-[Manrope] text-[11px] font-bold text-[var(--blue-dark)] transition hover:border-cyan-400"
-                        onClick={commitSelectedLimit}
+                        onClick={cancelSelectedLimit}
                         type="button"
                       >
-                        ← Back to all apps
+                        ← Cancel and return
                       </button>
 
                       <div className="flex min-w-0 flex-wrap items-center gap-3.5 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-3.5 sm:p-4">
@@ -1784,6 +2000,13 @@ function UsageContent({
                               No limit
                             </button>
                           </div>
+
+                          {isLimited && (
+                            <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
+                              Are you sure you want to set this limit? To raise or remove it later,
+                              you’ll need permission from a friend outside Glacier.
+                            </p>
+                          )}
 
                           {isLimited ? (
                             <div className="grid min-w-0 gap-3 rounded-2xl border border-[var(--line)] bg-[var(--ice)] p-3 sm:p-4">
@@ -1980,7 +2203,12 @@ function UsageContent({
                   onClick={selectedLimitApp ? commitSelectedLimit : closeLimitsModal}
                   type="button"
                 >
-                  Done
+                  {selectedLimitApp &&
+                  draftLimit?.packageName === selectedLimitApp.packageName &&
+                  (appLimits[selectedLimitApp.packageName] ?? null) === null &&
+                  draftLimit.minutes !== null
+                    ? 'Are you sure? Set this limit'
+                    : 'Done'}
                 </button>
               </div>
             </section>
@@ -2505,12 +2733,17 @@ export default function App({
             }}
             sessionActive={isFocusSessionActive}
             sessionLengthMinutes={studyLengthMinutes}
+            isVisible={activeNav === 'Focus'}
           />
         </div>
         {activeNav === 'Profile' ? (
           <SettingsPage
             data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
             onProfileChange={(updates) => setCurrentUser((prev) => ({ ...prev, ...updates }))}
+            onOpenAppLimits={() => {
+              setActiveNav('Home')
+              setOpenEditorRequest((request) => request + 1)
+            }}
             onStudyLengthChange={setStudyLengthMinutes}
             studyLengthMinutes={studyLengthMinutes}
           />
@@ -2549,21 +2782,6 @@ export default function App({
                 </div>
               </div>
             </section>
-
-            <div className="content-grid">
-              <section className="panel streak-panel">
-                <div className="panel-heading">
-                  <span className="heading-icon warm">
-                    <Icon name="flame" size={22} />
-                  </span>
-                  <h3>Daily task streak (dummy data)</h3>
-                  <span className="streak-days">5 days</span>
-                </div>
-                <div className="mini-track streak-track">
-                  <span style={{ width: '72%' }} />
-                </div>
-              </section>
-            </div>
 
             <WeeklyLeaderboard data={{ ...socialData, currentUser: { ...currentUser, pengies } }} />
 

@@ -2,12 +2,6 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
-import { Capacitor } from '@capacitor/core'
-import {
-  getWatcherStatus,
-  requestBatteryOptimizationExemption,
-  startWatcher,
-} from '@/lib/capacitor'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { STUDY_LENGTH_PRESETS } from '@/lib/local-profile'
 import {
@@ -15,6 +9,7 @@ import {
   MAX_PAUSE_SECONDS,
   MIN_PAUSE_SECONDS,
   PAUSE_SECONDS_STORAGE_KEY,
+  clearGlacierData,
   getItem,
   setItem,
 } from '@/lib/storage'
@@ -103,59 +98,19 @@ export function WeeklyLeaderboard({ data }: { data: SocialData }) {
 export function SettingsPage({
   data,
   onProfileChange,
+  onOpenAppLimits,
   onStudyLengthChange,
   studyLengthMinutes,
 }: {
   data: SocialData
   onProfileChange: (updates: Partial<Pick<SocialUser, 'name' | 'username' | 'avatarColor'>>) => void
+  onOpenAppLimits: () => void
   onStudyLengthChange: (minutes: number) => void
   studyLengthMinutes: number
 }) {
   const [message, setMessage] = useState('')
   const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
-
-  const native = Capacitor.isNativePlatform()
-  const [watcherRunning, setWatcherRunning] = useState(false)
-  const [batteryExempt, setBatteryExempt] = useState<boolean | null>(null)
-
-  useEffect(() => {
-    if (!native) return
-    let cancelled = false
-    const refresh = () => {
-      void getWatcherStatus().then((status) => {
-        if (cancelled) return
-        setWatcherRunning(status.running)
-        setBatteryExempt(status.batteryOptimizationExempt)
-      })
-    }
-    refresh()
-    // The system battery dialog or settings screen pauses this WebView;
-    // re-check when the user comes back so the card reflects their choice.
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') refresh()
-    }
-    document.addEventListener('visibilitychange', onVisibility)
-    return () => {
-      cancelled = true
-      document.removeEventListener('visibilitychange', onVisibility)
-    }
-  }, [native])
-
-  const onStartWatcher = () => {
-    void startWatcher().then((started) => {
-      if (started) {
-        setWatcherRunning(true)
-      } else {
-        setMessage('Could not start the app watcher.')
-      }
-    })
-  }
-
-  const onRequestBatteryExemption = () => {
-    void requestBatteryOptimizationExemption().then((opened) => {
-      if (!opened) setMessage('Could not open battery settings on this device.')
-    })
-  }
+  const [clearingData, setClearingData] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -174,11 +129,35 @@ export function SettingsPage({
 
   const updatePauseSeconds = (next: number) => {
     const clamped = Math.max(MIN_PAUSE_SECONDS, Math.min(MAX_PAUSE_SECONDS, next))
+    if (clamped < pauseSeconds) return
     setPauseSeconds(clamped)
     void setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
   }
 
   const studyLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(studyLengthMinutes))
+
+  const handleClearData = async () => {
+    if (
+      !window.confirm(
+        'Clear all Glacier data on this device? This removes your profile, progress, preferences, and settings, then returns to onboarding.',
+      )
+    ) {
+      return
+    }
+
+    setClearingData(true)
+    setMessage('')
+    try {
+      await clearGlacierData()
+      document.cookie = 'glacier_theme=; path=/; max-age=0; SameSite=Lax'
+      window.location.assign('/')
+    } catch (error) {
+      setMessage(
+        `Could not clear app data: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+      )
+      setClearingData(false)
+    }
+  }
 
   return (
     <section className="grid gap-4 pb-4">
@@ -189,7 +168,10 @@ export function SettingsPage({
       </div>
 
       {message && (
-        <p className="rounded-xl border border-[var(--line)] bg-[var(--card)] px-4 py-3 text-xs font-semibold text-[var(--blue-dark)]">
+        <p
+          className="rounded-xl border border-[var(--line)] bg-[var(--card)] px-4 py-3 text-xs font-semibold text-[var(--blue-dark)]"
+          role="status"
+        >
           {message}
         </p>
       )}
@@ -212,7 +194,7 @@ export function SettingsPage({
                 <input
                   className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-2.5 text-xs font-normal outline-none focus:border-cyan-500"
                   maxLength={60}
-                  onChange={(event) => onProfileChange({ name: event.target.value || 'Name' })}
+                  onChange={(event) => onProfileChange({ name: event.target.value })}
                   value={data.currentUser.name}
                 />
               </label>
@@ -220,10 +202,17 @@ export function SettingsPage({
                 Username
                 <input
                   className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-2.5 text-xs font-normal lowercase outline-none focus:border-cyan-500"
+                  enterKeyHint="done"
                   maxLength={40}
                   onChange={(event) =>
-                    onProfileChange({ username: (event.target.value || 'name').toLowerCase() })
+                    onProfileChange({ username: event.target.value.toLowerCase() })
                   }
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter') {
+                      event.preventDefault()
+                      event.currentTarget.blur()
+                    }
+                  }}
                   value={data.currentUser.username}
                 />
               </label>
@@ -309,7 +298,7 @@ export function SettingsPage({
                 <button
                   aria-label="Decrease Pause Seconds"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={pauseSeconds <= MIN_PAUSE_SECONDS}
+                  disabled
                   onClick={() => updatePauseSeconds(pauseSeconds - 5)}
                   type="button"
                 >
@@ -331,71 +320,18 @@ export function SettingsPage({
                   ›
                 </button>
               </span>
+              <small className="col-span-2 text-[9px] text-[var(--muted)]">
+                The timer can only be shortened during onboarding.
+              </small>
             </label>
           </section>
-          {native && (
-            <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
-              <div className="mb-4">
-                <span className="eyebrow">App pauser</span>
-                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">
-                  Keep the pauser running
-                </h3>
-              </div>
-              <div className="grid gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[var(--line)] px-4 py-3">
-                  <span>
-                    <strong className="block text-[11px]">App watcher</strong>
-                    <small className="mt-1 block text-[9px] leading-4 text-[var(--muted)]">
-                      Watches apps opening and shows the pause screen. Restarts itself after a
-                      reboot.
-                    </small>
-                  </span>
-                  {watcherRunning ? (
-                    <span className="rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[9px] font-extrabold text-emerald-700">
-                      Running
-                    </span>
-                  ) : (
-                    <button
-                      className="rounded-lg bg-[#173f50] px-2.5 py-1.5 text-[9px] font-bold text-white"
-                      onClick={onStartWatcher}
-                      type="button"
-                    >
-                      Start watcher
-                    </button>
-                  )}
-                </div>
-                <div className="rounded-2xl border border-[var(--line)] px-4 py-3">
-                  <strong className="block text-[11px]">Battery optimization</strong>
-                  <small className="mt-1 block text-[9px] leading-4 text-[var(--muted)]">
-                    Phones save battery by killing background apps. Exempting Glacier stops the
-                    system from killing the watcher.
-                  </small>
-                  <div className="mt-3">
-                    {batteryExempt === null ? (
-                      <span className="text-[9px] text-[var(--muted)]">Checking…</span>
-                    ) : batteryExempt ? (
-                      <span className="block rounded-lg bg-emerald-100 px-2.5 py-1.5 text-[9px] font-extrabold text-emerald-700">
-                        Exempt — the system won't kill the watcher
-                      </span>
-                    ) : (
-                      <button
-                        className="w-full rounded-xl bg-[#173f50] px-3 py-2 text-[10px] font-bold text-white"
-                        onClick={onRequestBatteryExemption}
-                        type="button"
-                      >
-                        Allow background running
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </section>
-          )}
           <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
             <div className="mb-4 flex items-end justify-between gap-3">
               <div>
                 <span className="eyebrow">Find your people</span>
-                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">Add friends (dummy data)</h3>
+                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">
+                  Add friends (dummy data)
+                </h3>
               </div>
               <Link
                 href="/friend-list"
@@ -460,6 +396,29 @@ export function SettingsPage({
               </div>
             </section>
           )}
+          <section className="grid gap-3 rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
+            <div>
+              <span className="eyebrow">Manage your setup</span>
+              <h3 className="mt-1 font-[Manrope] text-base font-extrabold">App settings</h3>
+            </div>
+            <button
+              className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3 text-left text-xs font-bold text-[var(--blue-dark)] hover:opacity-80"
+              onClick={onOpenAppLimits}
+              type="button"
+            >
+              Edit app limits
+            </button>
+            <button
+              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+              disabled={clearingData}
+              onClick={() => void handleClearData()}
+              type="button"
+            >
+              {clearingData
+                ? 'Clearing app preferences…'
+                : 'Clear app preferences and return to onboarding'}
+            </button>
+          </section>
         </div>
       </div>
     </section>

@@ -57,8 +57,8 @@ export default function PauseConfirmationPage() {
 
         <h1 className="mt-5 font-[Manrope] text-xl font-extrabold leading-snug tracking-tight text-white">
           {selectedPenguin
-            ? `Proceeding will stun ${selectedPenguin.name}. Continue?`
-            : 'Proceeding will stun one of your penguins. Continue?'}
+            ? `Proceeding will cause ${selectedPenguin.name} to fall off the island. Continue?`
+            : 'Proceeding will cause one of your penguins to fall off the island. Continue?'}
         </h1>
 
         {(pengiesPerHour !== null || penguinsRemaining !== null) && (

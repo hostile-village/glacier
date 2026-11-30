@@ -51,6 +51,20 @@ export async function setItemStrict(key: string, value: string): Promise<void> {
   }
 }
 
+export async function clearGlacierData(): Promise<void> {
+  if (isServer()) throw new Error('Storage is unavailable during server rendering')
+
+  const isGlacierKey = (key: string) => key.startsWith('glacier_') || key.startsWith('glacier-')
+  if (Capacitor.isNativePlatform()) {
+    const { keys } = await Preferences.keys()
+    await Promise.all(keys.filter(isGlacierKey).map((key) => Preferences.remove({ key })))
+    return
+  }
+
+  const keys = Object.keys(window.localStorage).filter(isGlacierKey)
+  for (const key of keys) window.localStorage.removeItem(key)
+}
+
 // ---------------------------------------------------------------------
 // Per-app daily limits (limits-enforcement plan, decision 2/8/9/10).
 // One JSON map under a versioned key, written by the web app and read

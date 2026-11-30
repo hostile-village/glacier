@@ -189,6 +189,7 @@ class AppWatcherService : Service() {
                 val trigger = evaluatePauseTrigger(
                     readFocusSessionActive(),
                     readFocusPauseEnabled(pkg),
+                    readBlockAllAppsInFocusMode(),
                     limitExceeded,
                     pkg in UNBLOCKABLE_PACKAGES
                 )
@@ -209,6 +210,7 @@ class AppWatcherService : Service() {
         val trigger = evaluatePauseTrigger(
             readFocusSessionActive(),
             readFocusPauseEnabled(pkg),
+            readBlockAllAppsInFocusMode(),
             limitTrigger,
             pkg in UNBLOCKABLE_PACKAGES
         )
@@ -490,6 +492,13 @@ class AppWatcherService : Service() {
         return json.optBoolean(pkg, false)
     }
 
+    private fun readBlockAllAppsInFocusMode(): Boolean {
+        val raw = capacitorPreferences().getString(ONBOARDING_ANSWERS_STORAGE_KEY, null)
+            ?: return false
+        val json = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        return json.optBoolean(BLOCK_ALL_APPS_IN_FOCUS_MODE_KEY, false)
+    }
+
     /** The pause countdown seconds chosen in Settings, clamped to the editor's range. */
     private fun readPauseSeconds(): Int {
         val raw = capacitorPreferences().getString(PAUSE_SECONDS_STORAGE_KEY, null)
@@ -632,6 +641,8 @@ class AppWatcherService : Service() {
         private const val LIMITS_STORAGE_KEY = "glacier_app_limits_v1"
         private const val FOCUS_PAUSE_APPS_STORAGE_KEY = "glacier_focus_pause_apps_v1"
         private const val FOCUS_SESSION_ACTIVE_STORAGE_KEY = "glacier_focus_session_active"
+        private const val ONBOARDING_ANSWERS_STORAGE_KEY = "glacier_onboarding_answers_v1"
+        private const val BLOCK_ALL_APPS_IN_FOCUS_MODE_KEY = "blockAllAppsInFocusMode"
         private const val PAUSE_SECONDS_STORAGE_KEY = "glacier_pause_seconds"
         private const val PENGUIN_COLLECTION_STORAGE_KEY = "glacier_penguins_v1"
 
