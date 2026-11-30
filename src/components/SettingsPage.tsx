@@ -391,7 +391,7 @@ export function SettingsPage({
             <div className="mb-4 flex items-end justify-between gap-3">
               <div>
                 <span className="eyebrow">Find your people</span>
-                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">Add friends</h3>
+                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">Add friends (dummy data)</h3>
               </div>
               <Link
                 href="/friend-list"

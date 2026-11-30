@@ -20,6 +20,7 @@ export type CollectionPenguin = {
 const MAX_ICEBERG_PENGUINS = 20
 
 const LEDGE_CAPACITIES = [3, 4, 5, 4, 4] as const
+const DEFAULT_ISLAND_PENGUIN_COUNT = 5
 
 const BODY_COLORS: Record<PenguinBodyTone, { coat: string; wing: string }> = {
   slate: { coat: '#243f4d', wing: '#1b313d' },
@@ -28,7 +29,7 @@ const BODY_COLORS: Record<PenguinBodyTone, { coat: string; wing: string }> = {
   frost: { coat: '#315263', wing: '#243f4e' },
 }
 
-export const MY_PENGUIN_COLLECTION: CollectionPenguin[] = [
+const PENGUIN_ROSTER: CollectionPenguin[] = [
   {
     id: 'p-01',
     name: 'Boreas',
@@ -316,6 +317,8 @@ export const MY_PENGUIN_COLLECTION: CollectionPenguin[] = [
     facing: 'right',
   },
 ]
+
+export const MY_PENGUIN_COLLECTION = PENGUIN_ROSTER.slice(0, DEFAULT_ISLAND_PENGUIN_COUNT)
 
 export function StaticPenguin2D({
   penguin,

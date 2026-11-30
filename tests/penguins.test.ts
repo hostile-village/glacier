@@ -20,6 +20,10 @@ import {
 describe('penguin collection persistence', () => {
   beforeEach(() => storage.clear())
 
+  it('starts a new island with five penguins', () => {
+    expect(MY_PENGUIN_COLLECTION).toHaveLength(5)
+  })
+
   it('initializes the Preferences collection from the current island list', async () => {
     await expect(loadPenguinCollection(MY_PENGUIN_COLLECTION)).resolves.toEqual(
       MY_PENGUIN_COLLECTION,

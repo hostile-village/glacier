@@ -1170,6 +1170,9 @@
 body.glacier-maximized .bottom-nav {
   display: none;
 }
+.bottom-nav.keyboard-open {
+  display: none;
+}
 .bottom-nav button {
   border: 0;
   background: transparent;
@@ -2032,13 +2035,16 @@ body.glacier-maximized .bottom-nav {
   box-shadow: 0 12px 32px rgba(34, 100, 117, 0.08);
 }
 .focus-page .task-manager-card {
-  padding: 12px 16px;
+  padding: 18px 20px;
 }
 .focus-card-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+}
+.focus-page .focus-card-heading {
+  margin-bottom: 12px;
 }
 .focus-card-heading h3 {
   margin-top: 4px;
@@ -2064,8 +2070,8 @@ body.glacier-maximized .bottom-nav {
 .task-add-form {
   display: grid;
   grid-template-columns: 1fr auto;
-  gap: 8px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 14px;
 }
 .task-add-form input,
 .focus-task-edit input {
@@ -2077,19 +2083,19 @@ body.glacier-maximized .bottom-nav {
   outline: 0;
   color: var(--ink);
   background: #fbfdfd;
-  font-size: 11px;
+  font-size: 13px;
 }
 .focus-page .task-add-form input {
-  height: 34px;
+  height: 42px;
 }
 .task-add-form button,
 .focus-task-edit button {
-  padding: 0 12px;
+  padding: 0 14px;
   border: 0;
   border-radius: 11px;
   color: white;
   background: #217f94;
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 800;
 }
 .task-add-form button:disabled,
@@ -2099,7 +2105,7 @@ body.glacier-maximized .bottom-nav {
 }
 .focus-task-list {
   display: grid;
-  gap: 8px;
+  gap: 12px;
 }
 .focus-task-row {
   display: grid;
@@ -2113,12 +2119,13 @@ body.glacier-maximized .bottom-nav {
   background: #fbfdfd;
 }
 .focus-page .focus-task-row {
-  min-height: 46px;
-  padding: 6px 8px;
+  min-height: 56px;
+  padding: 10px 12px;
 }
 .focus-page .focus-task-row > span {
   width: 26px;
   height: 26px;
+  font-size: 10px;
 }
 .focus-page .focus-task-copy small {
   margin-top: 2px;
@@ -2141,14 +2148,14 @@ body.glacier-maximized .bottom-nav {
 .focus-task-row strong {
   display: block;
   min-width: 0;
-  font-size: 11px;
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 .focus-task-copy small {
   display: block;
   margin-top: 4px;
   color: #809399;
-  font-size: 8px;
+  font-size: 11px;
 }
 .task-plan-progress {
   display: flex;
@@ -2176,18 +2183,18 @@ body.glacier-maximized .bottom-nav {
   gap: 5px;
 }
 .focus-task-row button {
-  padding: 7px 8px;
+  padding: 8px 10px;
   border: 1px solid #dce9eb;
   border-radius: 9px;
   color: #5d747c;
   background: transparent;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 800;
 }
 .focus-task-edit {
   display: grid;
-  gap: 6px;
-  padding: 8px;
+  gap: 10px;
+  padding: 12px;
   border: 1px solid #9edce8;
   border-radius: 14px;
   background: #f0fafb;
@@ -2195,25 +2202,25 @@ body.glacier-maximized .bottom-nav {
 .task-edit-details {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 10px;
 }
-.task-edit-details label > span {
+.task-edit-details label > span:first-child {
   display: block;
-  margin: 0 0 3px 2px;
+  margin: 0 0 5px 2px;
   color: #7b939a;
-  font-size: 8px;
+  font-size: 11px;
   font-weight: 700;
 }
 .focus-task-edit .task-edit-details input {
-  height: 34px;
-  padding: 0 9px;
+  height: 40px;
+  padding: 0 10px;
   border-radius: 9px;
-  font-size: 9px;
+  font-size: 13px;
 }
 .time-estimate-input {
   display: flex;
   align-items: center;
-  height: 34px;
+  height: 40px;
   padding-right: 9px;
   border: 1px solid #dcebed;
   border-radius: 9px;
@@ -2222,14 +2229,14 @@ body.glacier-maximized .bottom-nav {
 .focus-task-edit .task-edit-details .time-estimate-input input {
   min-width: 0;
   flex: 1;
-  height: 32px;
+  height: 38px;
   padding-right: 3px;
   border: 0;
   background: transparent;
 }
 .time-estimate-input b {
   color: #69808a;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
 }
 .task-edit-actions {
@@ -2238,7 +2245,7 @@ body.glacier-maximized .bottom-nav {
   gap: 6px;
 }
 .task-edit-actions button {
-  min-height: 32px;
+  min-height: 38px;
 }
 .focus-task-empty {
   margin: 0;

@@ -2044,6 +2044,38 @@ export default function App({
   const [taskRewardStatus, setTaskRewardStatus] =
     useState<'idle' | 'pending' | 'rejected' | 'approved' | 'error'>('idle')
   const [taskRewardError, setTaskRewardError] = useState<string | null>(null)
+  const [keyboardOpen, setKeyboardOpen] = useState(false)
+
+  useEffect(() => {
+    const visualViewport = window.visualViewport
+    let maxViewportHeight = Math.max(window.innerHeight, visualViewport?.height ?? 0)
+    let previousWidth = window.innerWidth
+
+    const updateKeyboardVisibility = () => {
+      const currentHeight = Math.min(
+        window.innerHeight,
+        visualViewport?.height ?? window.innerHeight,
+      )
+
+      if (Math.abs(window.innerWidth - previousWidth) > 100) {
+        previousWidth = window.innerWidth
+        maxViewportHeight = currentHeight
+        setKeyboardOpen(false)
+        return
+      }
+
+      const isKeyboardOpen = maxViewportHeight - currentHeight >= 120
+      setKeyboardOpen(isKeyboardOpen)
+      if (!isKeyboardOpen) maxViewportHeight = Math.max(maxViewportHeight, currentHeight)
+    }
+
+    window.addEventListener('resize', updateKeyboardVisibility)
+    visualViewport?.addEventListener('resize', updateKeyboardVisibility)
+    return () => {
+      window.removeEventListener('resize', updateKeyboardVisibility)
+      visualViewport?.removeEventListener('resize', updateKeyboardVisibility)
+    }
+  }, [])
 
   useEffect(() => {
     // A fresh web/native app launch must not inherit an active session.
@@ -2474,7 +2506,7 @@ export default function App({
             {rewardsOpen &&
               createPortal(
                 <div
-                  className={`fixed inset-0 z-[100] grid place-items-center bg-[#102d3b]/35 p-5 backdrop-blur-sm ${darkMode ? 'dark-mode' : ''}`}
+                  className={`fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-[#102d3b]/35 p-5 backdrop-blur-sm ${darkMode ? 'dark-mode' : ''}`}
                   onMouseDown={(event) => {
                     if (event.target === event.currentTarget) setRewardsOpen(false)
                   }}
@@ -2483,10 +2515,10 @@ export default function App({
                   <section
                     aria-labelledby="rewards-title"
                     aria-modal="true"
-                    className={`relative min-h-[min(480px,70vh)] w-full max-w-2xl rounded-[36px] border ${darkMode ? 'border-[var(--line)]' : 'border-white/80'} bg-[var(--card)] p-7 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)] after:absolute after:-bottom-5 after:left-16 after:size-12 after:rotate-45 after:rounded-br-xl after:bg-[var(--card)] sm:p-10`}
+                    className={`relative flex max-h-[calc(100dvh-2.5rem)] min-h-[min(480px,70vh)] min-w-0 w-full max-w-2xl flex-col rounded-[36px] border ${darkMode ? 'border-[var(--line)]' : 'border-white/80'} bg-[var(--card)] p-7 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)] after:absolute after:-bottom-5 after:left-16 after:size-12 after:rotate-45 after:rounded-br-xl after:bg-[var(--card)] sm:p-10`}
                     role="dialog"
                   >
-                    <div className="relative z-10 flex items-center justify-between gap-5 border-b border-[var(--line)] pb-5">
+                    <div className="relative z-10 flex shrink-0 items-center justify-between gap-5 border-b border-[var(--line)] pb-5">
                       <h2
                         className="font-[Manrope] text-3xl font-extrabold tracking-[-.04em]"
                         id="rewards-title"
@@ -2502,7 +2534,7 @@ export default function App({
                         ×
                       </button>
                     </div>
-                    <div className="relative z-10 mt-6">
+                    <div className="relative z-10 mt-6 min-h-0 flex-1 overflow-y-auto overscroll-contain">
                       <TaskChecklist
                         completedTasks={completedTasks}
                         onToggleTask={toggleTask}
@@ -2522,7 +2554,7 @@ export default function App({
                   <span className="heading-icon warm">
                     <Icon name="flame" size={22} />
                   </span>
-                  <h3>Daily task streak</h3>
+                  <h3>Daily task streak (dummy data)</h3>
                   <span className="streak-days">5 days</span>
                 </div>
                 <div className="mini-track streak-track">
@@ -2557,7 +2589,10 @@ export default function App({
         />
       )}
 
-      <nav className="bottom-nav" aria-label="Main navigation">
+      <nav
+        className={`bottom-nav${keyboardOpen ? ' keyboard-open' : ''}`}
+        aria-label="Main navigation"
+      >
         {[
           navItems[0],
           { label: 'Focus', icon: 'timer' as IconName },
