@@ -233,99 +233,6 @@ export function SettingsPage({
             </div>
           </section>
           <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
-            <div className="mb-4">
-              <span className="eyebrow">Study preferences</span>
-              <h3 className="mt-1 font-[Manrope] text-base font-extrabold">Focus plan</h3>
-            </div>
-            <div className="grid gap-3">
-              <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-2xl border border-[var(--line)] px-4 py-3">
-                <span>
-                  <strong className="block text-[11px]">Study Length</strong>
-                  <small className="mt-1 block text-[9px] text-[var(--muted)]">
-                    Minutes per focus session
-                  </small>
-                </span>
-                <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--ice)]">
-                  <button
-                    aria-label="Decrease Study Length"
-                    className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                    disabled={studyLengthIndex === 0}
-                    onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex - 1])}
-                    type="button"
-                  >
-                    ‹
-                  </button>
-                  <strong
-                    aria-label={`${studyLengthMinutes} minutes`}
-                    className="min-w-12 text-center text-xs"
-                  >
-                    {studyLengthMinutes} mins
-                  </strong>
-                  <button
-                    aria-label="Increase Study Length"
-                    className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                    disabled={studyLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
-                    onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex + 1])}
-                    type="button"
-                  >
-                    ›
-                  </button>
-                </span>
-              </label>
-            </div>
-          </section>
-          <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
-            <div className="mb-4 flex items-end justify-between gap-3">
-              <div>
-                <span className="eyebrow">App pauser</span>
-                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">Pause screen timer</h3>
-              </div>
-              <Link
-                href="/paused"
-                className="rounded-lg border border-[var(--line)] bg-[var(--ice)] px-2.5 py-1.5 text-[10px] font-bold text-[var(--blue-dark)] hover:opacity-80"
-              >
-                Preview /paused
-              </Link>
-            </div>
-            <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-2xl border border-[var(--line)] px-4 py-3">
-              <span>
-                <strong className="block text-[11px]">Countdown Duration</strong>
-                <small className="mt-1 block text-[9px] text-[var(--muted)]">
-                  Seconds before YES / NO appears
-                </small>
-              </span>
-              <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--ice)]">
-                <button
-                  aria-label="Decrease Pause Seconds"
-                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled
-                  onClick={() => updatePauseSeconds(pauseSeconds - 5)}
-                  type="button"
-                >
-                  ‹
-                </button>
-                <strong
-                  aria-label={`${pauseSeconds} seconds`}
-                  className="min-w-12 text-center text-xs"
-                >
-                  {pauseSeconds}s
-                </strong>
-                <button
-                  aria-label="Increase Pause Seconds"
-                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={pauseSeconds >= MAX_PAUSE_SECONDS}
-                  onClick={() => updatePauseSeconds(pauseSeconds + 5)}
-                  type="button"
-                >
-                  ›
-                </button>
-              </span>
-              <small className="col-span-2 text-[9px] text-[var(--muted)]">
-                The timer can only be shortened during onboarding.
-              </small>
-            </label>
-          </section>
-          <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
             <div className="mb-4 flex items-end justify-between gap-3">
               <div>
                 <span className="eyebrow">Find your people</span>
@@ -401,6 +308,77 @@ export function SettingsPage({
               <span className="eyebrow">Manage your setup</span>
               <h3 className="mt-1 font-[Manrope] text-base font-extrabold">App settings</h3>
             </div>
+            <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
+              <span>
+                <strong className="block text-[11px]">Study Length</strong>
+                <small className="mt-1 block text-[9px] text-[var(--muted)]">
+                  Minutes per focus session
+                </small>
+              </span>
+              <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--card)]">
+                <button
+                  aria-label="Decrease Study Length"
+                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
+                  disabled={studyLengthIndex === 0}
+                  onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex - 1])}
+                  type="button"
+                >
+                  ‹
+                </button>
+                <strong
+                  aria-label={`${studyLengthMinutes} minutes`}
+                  className="min-w-12 text-center text-xs"
+                >
+                  {studyLengthMinutes} mins
+                </strong>
+                <button
+                  aria-label="Increase Study Length"
+                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
+                  disabled={studyLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
+                  onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex + 1])}
+                  type="button"
+                >
+                  ›
+                </button>
+              </span>
+            </label>
+            <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
+              <span>
+                <strong className="block text-[11px]">Countdown Duration</strong>
+                <small className="mt-1 block text-[9px] text-[var(--muted)]">
+                  Seconds before YES / NO appears
+                </small>
+              </span>
+              <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--card)]">
+                <button
+                  aria-label="Decrease Pause Seconds"
+                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
+                  disabled
+                  onClick={() => updatePauseSeconds(pauseSeconds - 5)}
+                  type="button"
+                >
+                  ‹
+                </button>
+                <strong
+                  aria-label={`${pauseSeconds} seconds`}
+                  className="min-w-12 text-center text-xs"
+                >
+                  {pauseSeconds}s
+                </strong>
+                <button
+                  aria-label="Increase Pause Seconds"
+                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
+                  disabled={pauseSeconds >= MAX_PAUSE_SECONDS}
+                  onClick={() => updatePauseSeconds(pauseSeconds + 5)}
+                  type="button"
+                >
+                  ›
+                </button>
+              </span>
+              <small className="col-span-2 text-[9px] text-[var(--muted)]">
+                The timer can only be shortened during onboarding.
+              </small>
+            </label>
             <button
               className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3 text-left text-xs font-bold text-[var(--blue-dark)] hover:opacity-80"
               onClick={onOpenAppLimits}

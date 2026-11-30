@@ -42,8 +42,7 @@ function PausedScreenContent() {
     confirmParams.set('penguinsRemaining', String(penguinsRemaining))
   }
   const confirmQuery = confirmParams.toString()
-  const confirmHref =
-    confirmQuery ? `/paused/confirm?${confirmQuery}` : '/paused/confirm'
+  const confirmHref = confirmQuery ? `/paused/confirm?${confirmQuery}` : '/paused/confirm'
 
   const [secondsLeft, setSecondsLeft] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)
   const [totalSeconds, setTotalSeconds] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)

@@ -203,48 +203,51 @@ describe('app-limit accountability', () => {
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            status: 'approved',
-            requestType: 'task_reward',
-            cycleId: 'cycle-1',
-            attemptId: 'attempt-1',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'approved',
+              requestType: 'task_reward',
+              cycleId: 'cycle-1',
+              attemptId: 'attempt-1',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
       ),
     )
     await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'approved' })
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            status: 'approved',
-            requestType: 'task_reward',
-            cycleId: 'cycle-1',
-            attemptId: 'attempt-2',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'approved',
+              requestType: 'task_reward',
+              cycleId: 'cycle-1',
+              attemptId: 'attempt-2',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
       ),
     )
     await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'pending' })
 
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () =>
-        new Response(
-          JSON.stringify({
-            status: 'pending',
-            requestType: 'task_reward',
-            cycleId: 'cycle-1',
-            attemptId: 'attempt-1',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        ),
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'pending',
+              requestType: 'task_reward',
+              cycleId: 'cycle-1',
+              attemptId: 'attempt-1',
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
       ),
     )
     await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'pending' })

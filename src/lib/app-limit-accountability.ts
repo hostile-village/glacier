@@ -350,8 +350,7 @@ export function parsePendingTaskRewardRequest(
       submittedAt: value.submittedAt,
       status: value.status,
       rewarded: value.rewarded,
-      lastStatusError:
-        typeof value.lastStatusError === 'string' ? value.lastStatusError : null,
+      lastStatusError: typeof value.lastStatusError === 'string' ? value.lastStatusError : null,
     }
   } catch {
     return null
@@ -365,10 +364,7 @@ export async function loadPendingTaskRewardRequest(): Promise<PendingTaskRewardR
 export async function savePendingTaskRewardRequest(
   request: PendingTaskRewardRequest | null,
 ): Promise<void> {
-  await setItem(
-    TASK_REWARD_REQUEST_STORAGE_KEY,
-    request === null ? '' : JSON.stringify(request),
-  )
+  await setItem(TASK_REWARD_REQUEST_STORAGE_KEY, request === null ? '' : JSON.stringify(request))
 }
 
 export async function submitTaskRewardRequest(request: PendingTaskRewardRequest): Promise<void> {
