@@ -1,5 +1,5 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
-import type { CatalogApp, UsageSummary } from './usage'
+import type { CatalogApp, UsageSummary, WeeklyUsageSummary } from './usage'
 
 export interface PlatformInfo {
   platform: string
@@ -17,6 +17,7 @@ export interface WatcherStatus {
 export interface GlacierPlugin {
   getPlatformInfo(): Promise<PlatformInfo>
   getUsageStats(): Promise<UsageSummary>
+  getWeeklyUsageStats(): Promise<WeeklyUsageSummary>
   getWhitelist(): Promise<{ packages: string[] }>
   getAppCatalog(): Promise<{ apps: CatalogApp[] }>
   startWatcher(): Promise<{ started: boolean }>
@@ -46,6 +47,11 @@ export async function getUsageData(): Promise<UsageSummary> {
     return { granted: false, totalMinutes: 0, totalAppCount: 0, apps: [] }
   }
   return await Glacier.getUsageStats()
+}
+
+export async function getWeeklyUsageData(): Promise<WeeklyUsageSummary> {
+  if (!Capacitor.isNativePlatform()) return { granted: false, apps: [] }
+  return await Glacier.getWeeklyUsageStats()
 }
 
 /**

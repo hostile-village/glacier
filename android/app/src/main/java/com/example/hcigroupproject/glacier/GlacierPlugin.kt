@@ -12,6 +12,7 @@ import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
 import com.getcapacitor.PluginMethod
 import com.getcapacitor.annotation.CapacitorPlugin
+import java.util.Calendar
 
 @CapacitorPlugin(name = "Glacier")
 class GlacierPlugin : Plugin() {
@@ -22,6 +23,90 @@ class GlacierPlugin : Plugin() {
         result.put("platform", "android")
         result.put("sdkVersion", Build.VERSION.SDK_INT)
         result.put("model", Build.MODEL)
+        call.resolve(result)
+    }
+
+    @PluginMethod
+    fun getWeeklyUsageStats(call: PluginCall) {
+        val ctx = context
+        val result = JSObject()
+        val granted = WatcherPermissions.usageAccessGranted(ctx)
+        result.put("granted", granted)
+        if (!granted) {
+            result.put("apps", JSArray())
+            call.resolve(result)
+            return
+        }
+
+        val usageStatsManager =
+            ctx.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+        if (usageStatsManager == null) {
+            call.reject("Usage stats service is unavailable.")
+            return
+        }
+
+        val now = System.currentTimeMillis()
+        val today = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val weekStart = (today.clone() as Calendar).apply {
+            add(Calendar.DAY_OF_YEAR, -6)
+        }
+        fun dayKey(calendar: Calendar): Int =
+            calendar.get(Calendar.YEAR) * 1000 + calendar.get(Calendar.DAY_OF_YEAR)
+
+        val dayIndexes = HashMap<Int, Int>()
+        val day = weekStart.clone() as Calendar
+        repeat(7) { index ->
+            dayIndexes[dayKey(day)] = index
+            day.add(Calendar.DAY_OF_YEAR, 1)
+        }
+
+        val stats = try {
+            usageStatsManager.queryUsageStats(
+                UsageStatsManager.INTERVAL_DAILY,
+                weekStart.timeInMillis,
+                now,
+            )
+        } catch (error: Exception) {
+            call.reject("Could not read weekly app usage.", error)
+            return
+        }
+
+        val usageByPackage = HashMap<String, LongArray>()
+        for (usage in stats) {
+            if (usage.packageName == ctx.packageName || usage.totalTimeInForeground <= 0) continue
+            val usageDay = Calendar.getInstance().apply {
+                timeInMillis = usage.firstTimeStamp
+            }
+            val dayIndex = dayIndexes[dayKey(usageDay)] ?: continue
+            val dailyMillis = usageByPackage.getOrPut(usage.packageName) { LongArray(7) }
+            dailyMillis[dayIndex] += usage.totalTimeInForeground
+        }
+
+        val pm = ctx.packageManager
+        val apps = JSArray()
+        for ((packageName, dailyMillis) in usageByPackage) {
+            val label = try {
+                pm.getApplicationInfo(packageName, 0).loadLabel(pm).toString()
+            } catch (error: Exception) {
+                packageName
+            }
+            val dailyMinutes = JSArray()
+            for (millis in dailyMillis) {
+                dailyMinutes.put(millis / 60000.0)
+            }
+            val entry = JSObject()
+            entry.put("packageName", packageName)
+            entry.put("appName", label)
+            entry.put("dailyMinutes", dailyMinutes)
+            apps.put(entry)
+        }
+
+        result.put("apps", apps)
         call.resolve(result)
     }
 

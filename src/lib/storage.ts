@@ -1,6 +1,11 @@
 import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 
+export const PAUSE_SECONDS_STORAGE_KEY = 'glacier_pause_seconds'
+export const DEFAULT_PAUSE_SECONDS = 20
+export const MIN_PAUSE_SECONDS = 5
+export const MAX_PAUSE_SECONDS = 300
+
 function isServer(): boolean {
   return typeof window === 'undefined'
 }

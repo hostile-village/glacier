@@ -13,10 +13,7 @@ import {
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { SettingsPage, WeeklyLeaderboard } from './SettingsPage'
-import {
-  MY_PENGUIN_COLLECTION,
-  type CollectionPenguin,
-} from './IcebergFullscreen'
+import { MY_PENGUIN_COLLECTION, type CollectionPenguin } from './IcebergFullscreen'
 import { NotificationsPopover, type AppNotification } from './NotificationsPopover'
 import { ThreeGlacierScene } from './ThreeGlacierScene'
 import {
@@ -29,6 +26,15 @@ import {
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { getItem, setItem } from '@/lib/storage'
 import { loadPenguinCollection, savePenguinCollection } from '@/lib/penguins'
+import {
+  EMPTY_FOCUS_REWARD_PROGRESS,
+  MINUTES_PER_FOCUS_REWARD,
+  SECONDS_PER_FOCUS_REWARD,
+  loadFocusRewardProgress,
+  recordFocusWork,
+  saveFocusRewardProgress,
+  type FocusRewardProgress,
+} from '@/lib/focus-rewards'
 import {
   MAX_APP_LIMIT_MINUTES,
   MIN_APP_LIMIT_MINUTES,
@@ -52,18 +58,12 @@ import {
   loadPendingFocusPauseRequests,
   savePendingLimitRequests,
   savePendingFocusPauseRequests,
-  createTaskRewardRequest,
-  loadPendingTaskRewardRequest,
-  savePendingTaskRewardRequest,
-  submitTaskRewardRequest,
-  checkTaskRewardRequestStatus,
   submitLimitRequest,
   submitFocusPauseRequest,
   type PendingFocusPauseRequest,
   type PendingFocusPauseRequests,
   type PendingLimitRequest,
   type PendingLimitRequests,
-  type PendingTaskRewardRequest,
 } from '@/lib/app-limit-accountability'
 import { getAppCatalog, getUsageData, getWhitelist, openUsageAccessSettings } from '@/lib/capacitor'
 import { EMPTY_WHITELIST, isWhitelisted, toWhitelist, type Whitelist } from '@/lib/whitelist'
@@ -263,122 +263,164 @@ function Penguin() {
 
 const penguinSilhouettePath =
   'M70 8C45 8 31 33 32 65C17 78 8 101 16 115C22 125 32 123 41 115C41 139 47 157 57 168L47 176H67L70 166L74 176H94L84 168C95 156 101 139 100 115C109 123 119 125 125 115C133 101 124 78 108 65C109 33 95 8 70 8Z'
-const TOTAL_DAILY_TASKS = 5
 
-function TaskPenguinProgress({ completed }: { completed: number }) {
-  const fillHeight = Math.min(180, Math.max(0, completed * (180 / TOTAL_DAILY_TASKS)))
-
-  return (
-    <svg
-      aria-label={`Penguin task progress: ${completed} of ${TOTAL_DAILY_TASKS} tasks complete`}
-      className="h-32 w-24 shrink-0"
-      role="img"
-      viewBox="0 0 140 180"
-    >
-      <defs>
-        <clipPath id="task-penguin-clip">
-          <path d={penguinSilhouettePath} />
-        </clipPath>
-      </defs>
-      <path d={penguinSilhouettePath} fill="var(--ice)" />
-      <rect
-        className="fill-cyan-500"
-        clipPath="url(#task-penguin-clip)"
-        height={fillHeight}
-        width="140"
-        x="0"
-        y={180 - fillHeight}
-      />
-      <path
-        d={penguinSilhouettePath}
-        fill="none"
-        stroke="currentColor"
-        strokeLinejoin="round"
-        strokeWidth="4"
-      />
-    </svg>
-  )
-}
-
-function TaskChecklist({
-  completedTasks,
-  onToggleTask,
-  rewardStatus,
-  rewardError,
+function FocusRewardCard({
+  progress,
+  persistenceError,
   onRetryReward,
 }: {
-  completedTasks: Set<number>
-  onToggleTask: (taskNumber: number) => void
-  rewardStatus: 'idle' | 'pending' | 'rejected' | 'approved' | 'error'
-  rewardError: string | null
+  progress: FocusRewardProgress
+  persistenceError: string | null
   onRetryReward: () => void
 }) {
-  const allCompleted = completedTasks.size === TOTAL_DAILY_TASKS
-  const rewardMessage = !allCompleted
-    ? null
-    : rewardStatus === 'approved'
-      ? 'You got a penguin!'
-      : rewardStatus === 'rejected'
-        ? 'Reward request rejected.'
-        : rewardStatus === 'error'
-          ? rewardError ?? 'Reward request failed.'
-          : 'Waiting for penguin approval…'
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const secondsTowardReward = progress.totalSeconds % SECONDS_PER_FOCUS_REWARD
+  const minutesTowardReward = Math.floor(secondsTowardReward / 60)
+  const minutesUntilReward = Math.ceil((SECONDS_PER_FOCUS_REWARD - secondsTowardReward) / 60)
+  const earnedPenguins = Math.floor(progress.totalSeconds / SECONDS_PER_FOCUS_REWARD)
+  const totalFocusMinutes = Math.floor(progress.totalSeconds / 60)
+  const fillHeight = Math.min(
+    180,
+    Math.max(0, secondsTowardReward * (180 / SECONDS_PER_FOCUS_REWARD)),
+  )
 
   return (
-    <div>
-      <div
-        className={`mb-5 grid items-center gap-5 rounded-[24px] border border-[var(--line)] bg-[var(--ice)] px-5 py-4 text-[var(--blue-dark)] ${
-          allCompleted ? 'grid-cols-[128px_1fr]' : 'grid-cols-[96px_1fr]'
-        }`}
-      >
-        <TaskPenguinProgress completed={completedTasks.size} />
-        {rewardMessage && (
-          <div>
-            <p className="font-[Manrope] text-base font-extrabold leading-6 text-[var(--ink)]">
-              {rewardMessage}
-            </p>
-            {(rewardStatus === 'rejected' || rewardStatus === 'error') && (
-              <button
-                type="button"
-                className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-3 py-2 text-xs font-extrabold text-[var(--ink)]"
-                onClick={onRetryReward}
-              >
-                Retry reward request
-              </button>
-            )}
-          </div>
-        )}
+    <div className="mt-6 border-t border-[var(--line)] pt-6">
+      <h4 className="mb-4 font-[Manrope] text-base font-extrabold text-[var(--ink)]">Rewards</h4>
+      <div className="grid grid-cols-[96px_1fr] items-center gap-5 rounded-[24px] border border-[var(--line)] bg-[var(--ice)] px-5 py-4 text-[var(--blue-dark)]">
+        <svg
+          aria-label={`${minutesTowardReward} of ${MINUTES_PER_FOCUS_REWARD} focus minutes toward a penguin`}
+          className="h-32 w-24 shrink-0"
+          role="img"
+          viewBox="0 0 140 180"
+        >
+          <defs>
+            <clipPath id="task-penguin-clip">
+              <path d={penguinSilhouettePath} />
+            </clipPath>
+          </defs>
+          <path d={penguinSilhouettePath} fill="var(--ice)" />
+          <rect
+            className="fill-cyan-500"
+            clipPath="url(#task-penguin-clip)"
+            height={fillHeight}
+            width="140"
+            x="0"
+            y={180 - fillHeight}
+          />
+          <path
+            d={penguinSilhouettePath}
+            fill="none"
+            stroke="currentColor"
+            strokeLinejoin="round"
+            strokeWidth="4"
+          />
+        </svg>
+        <div>
+          <p className="font-[Manrope] text-base font-extrabold leading-6 text-[var(--ink)]">
+            {minutesUntilReward} min
+          </p>
+          <p className="mt-1 text-xs font-semibold text-[var(--muted)]">
+            of work until your next penguin
+          </p>
+          <button
+            className="mt-3 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-xs font-extrabold text-[var(--ink)]"
+            onClick={() => setDetailsOpen(true)}
+            type="button"
+          >
+            View details
+          </button>
+        </div>
       </div>
-      <p className="mb-4 text-xs font-semibold text-[var(--muted)]">
-        Completed tasks today: {completedTasks.size}
-      </p>
-      <div className="grid max-h-60 gap-2 overflow-y-auto pr-1">
-        {Array.from({ length: TOTAL_DAILY_TASKS }, (_, index) => {
-          const taskNumber = index + 1
-          const checked = completedTasks.has(taskNumber)
-
-          return (
-            <label
-              className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3.5 transition ${
-                checked
-                  ? 'border-cyan-200 bg-cyan-50/80 text-[var(--muted)]'
-                  : 'border-[var(--line)] bg-[var(--ice)] hover:-translate-y-0.5 hover:border-cyan-300'
-              }`}
-              key={taskNumber}
+      {persistenceError && (
+        <p className="mt-3 text-xs font-semibold text-red-700" role="alert">
+          Reward progress could not be saved: {persistenceError}
+          <button
+            className="ml-2 underline underline-offset-2"
+            onClick={onRetryReward}
+            type="button"
+          >
+            Retry
+          </button>
+        </p>
+      )}
+      {detailsOpen &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[150] grid place-items-center bg-[#102d3b]/45 p-4 backdrop-blur-sm"
+            onMouseDown={(event) => {
+              if (event.target === event.currentTarget) setDetailsOpen(false)
+            }}
+            role="presentation"
+          >
+            <section
+              aria-labelledby="focus-reward-details-title"
+              aria-modal="true"
+              className="w-full max-w-md rounded-[28px] border border-white/80 bg-[var(--card)] p-6 text-[var(--ink)] shadow-[0_30px_90px_rgba(16,45,59,.28)]"
+              role="dialog"
             >
-              <input
-                checked={checked}
-                className="size-5 shrink-0 cursor-pointer accent-cyan-600"
-                onChange={() => onToggleTask(taskNumber)}
-                type="checkbox"
-              />
-              <span className={`font-[Manrope] text-sm font-bold ${checked ? 'line-through' : ''}`}>
-                Task#{taskNumber}
-              </span>
-            </label>
-          )
-        })}
-      </div>
+              <div className="flex items-start justify-between gap-4">
+                <div>
+                  <h2
+                    className="font-[Manrope] text-xl font-extrabold tracking-[-.03em]"
+                    id="focus-reward-details-title"
+                  >
+                    Focus reward progress
+                  </h2>
+                  <p className="mt-2 text-sm leading-5 text-[var(--muted)]">
+                    Every 60 minutes of focus earns a penguin. Work adds up across sessions.
+                  </p>
+                </div>
+                <button
+                  aria-label="Close focus reward details"
+                  className="rounded-xl border border-[var(--line)] px-3 py-2 text-sm font-bold text-[var(--muted)]"
+                  onClick={() => setDetailsOpen(false)}
+                  type="button"
+                >
+                  Close
+                </button>
+              </div>
+              <div className="mt-5 grid grid-cols-2 gap-3">
+                <div className="rounded-2xl bg-[var(--ice)] p-4">
+                  <strong className="block font-[Manrope] text-lg font-extrabold">
+                    {totalFocusMinutes}
+                  </strong>
+                  <span className="text-xs font-semibold text-[var(--muted)]">focus minutes</span>
+                </div>
+                <div className="rounded-2xl bg-[var(--ice)] p-4">
+                  <strong className="block font-[Manrope] text-lg font-extrabold">
+                    {earnedPenguins}
+                  </strong>
+                  <span className="text-xs font-semibold text-[var(--muted)]">penguins earned</span>
+                </div>
+              </div>
+              <h3 className="mt-6 font-[Manrope] text-sm font-extrabold">Past focus sessions</h3>
+              {progress.sessions.length === 0 ? (
+                <p className="mt-2 text-sm text-[var(--muted)]">
+                  Your completed focus time will appear here.
+                </p>
+              ) : (
+                <ul className="mt-3 max-h-60 space-y-2 overflow-y-auto">
+                  {[...progress.sessions].reverse().map((session) => (
+                    <li
+                      className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] px-3 py-2 text-sm"
+                      key={session.id}
+                    >
+                      <span className="text-[var(--muted)]">
+                        {new Date(session.startedAt).toLocaleString()}
+                      </span>
+                      <strong className="shrink-0">
+                        {Math.floor(session.seconds / 60)} min
+                        {session.seconds % 60 > 0 ? ` ${session.seconds % 60} sec` : ''}
+                      </strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>,
+          document.body,
+        )}
     </div>
   )
 }
@@ -441,31 +483,29 @@ const sessionTaskScheduleLabel = (task: ScheduledFocusTask) =>
 
 function FocusPage({
   focusTasks,
-  completedTasks,
+  focusRewardProgress,
+  rewardProgressReady,
+  rewardPersistenceError,
+  onFocusWorkLogged,
+  onRetryReward,
   nextTaskId,
   onFocusTasksChange,
   onNextTaskIdChange,
   onSessionChange,
-  onTaskToggle,
-  onDailyTaskToggle,
-  rewardStatus,
-  rewardError,
-  onRetryReward,
   onOpenAppLimits,
   sessionActive,
   sessionLengthMinutes,
 }: {
   focusTasks: FocusTask[]
-  completedTasks: Set<number>
+  focusRewardProgress: FocusRewardProgress
+  rewardProgressReady: boolean
+  rewardPersistenceError: string | null
+  onFocusWorkLogged: (sessionId: string, startedAt: number, seconds: number) => void
+  onRetryReward: () => void
   nextTaskId: number
   onFocusTasksChange: Dispatch<SetStateAction<FocusTask[]>>
   onNextTaskIdChange: Dispatch<SetStateAction<number>>
   onSessionChange: (active: boolean) => void
-  onTaskToggle: (taskId: number, completed: boolean) => void
-  onDailyTaskToggle: (taskNumber: number) => void
-  rewardStatus: 'idle' | 'pending' | 'rejected' | 'approved' | 'error'
-  rewardError: string | null
-  onRetryReward: () => void
   onOpenAppLimits: () => void
   sessionActive: boolean
   sessionLengthMinutes: number
@@ -483,10 +523,23 @@ function FocusPage({
   const [completedSessionTasks, setCompletedSessionTasks] = useState<Set<number>>(() => new Set())
   const [progressedSessionTasks, setProgressedSessionTasks] = useState<Set<number>>(() => new Set())
   const [sessionDurationMinutes, setSessionDurationMinutes] = useState(25)
+  const sessionId = useRef<string | null>(null)
+  const sessionStartedAt = useRef(0)
+  const sessionLoggedSeconds = useRef(0)
   const completedAllSessionTasks =
     sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
 
   const resetFocusSession = () => {
+    const elapsedSeconds = Math.min(
+      sessionDurationMinutes * 60,
+      Math.max(0, sessionDurationMinutes * 60 - secondsLeft),
+    )
+    const unloggedSeconds = elapsedSeconds - sessionLoggedSeconds.current
+    if (sessionId.current && unloggedSeconds > 0) {
+      onFocusWorkLogged(sessionId.current, sessionStartedAt.current, unloggedSeconds)
+    }
+    sessionId.current = null
+    sessionLoggedSeconds.current = 0
     setIsRunning(false)
     setIsSessionActive(false)
     setSecondsLeft(25 * 60)
@@ -511,6 +564,19 @@ function FocusPage({
   }, [isRunning, isSessionActive])
 
   useEffect(() => {
+    if (!isSessionActive || !sessionId.current) return
+    const elapsedSeconds = Math.min(
+      sessionDurationMinutes * 60,
+      Math.max(0, sessionDurationMinutes * 60 - secondsLeft),
+    )
+    const unloggedSeconds = elapsedSeconds - sessionLoggedSeconds.current
+    if (unloggedSeconds >= 60) {
+      sessionLoggedSeconds.current = elapsedSeconds
+      onFocusWorkLogged(sessionId.current, sessionStartedAt.current, unloggedSeconds)
+    }
+  }, [isSessionActive, onFocusWorkLogged, secondsLeft, sessionDurationMinutes])
+
+  useEffect(() => {
     if (isSessionActive && (secondsLeft <= 0 || completedAllSessionTasks)) resetFocusSession()
   }, [completedAllSessionTasks, isSessionActive, resetFocusSession, secondsLeft])
 
@@ -518,6 +584,10 @@ function FocusPage({
     event.preventDefault()
     const title = newTaskTitle.trim()
     if (!title) return
+    setEditingTaskId(nextTaskId)
+    setEditingTaskTitle(title)
+    setEditingTaskEstimate('')
+    setEditingTaskDueDate('')
     onFocusTasksChange((tasks) => [
       ...tasks,
       { id: nextTaskId, title, estimateMinutes: null, dueDate: '', spentMinutes: 0 },
@@ -561,6 +631,12 @@ function FocusPage({
     setProgressedSessionTasks(new Set())
     setSessionDurationMinutes(duration)
     setSecondsLeft(duration * 60)
+    sessionId.current =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2)}`
+    sessionStartedAt.current = Date.now()
+    sessionLoggedSeconds.current = 0
     setIsRunning(true)
     setIsSessionActive(true)
     onSessionChange(true)
@@ -569,7 +645,6 @@ function FocusPage({
   const toggleSessionTask = (task: ScheduledFocusTask) => {
     const isProgressed = progressedSessionTasks.has(task.id)
     const completesTask = task.scheduledMinutes >= taskMinutes(task)
-    onTaskToggle(task.id, !isProgressed)
     setProgressedSessionTasks((current) => {
       const next = new Set(current)
       if (isProgressed) next.delete(task.id)
@@ -611,6 +686,7 @@ function FocusPage({
         {!isSessionActive && (
           <button
             className="start-focus-button focus-page-start"
+            disabled={!rewardProgressReady}
             onClick={startFocusSession}
             type="button"
           >
@@ -802,18 +878,11 @@ function FocusPage({
               )
             )}
           </div>
-          <div className="mt-6 border-t border-[var(--line)] pt-6">
-            <h4 className="mb-4 font-[Manrope] text-base font-extrabold text-[var(--ink)]">
-              Daily reward
-            </h4>
-            <TaskChecklist
-              completedTasks={completedTasks}
-              onToggleTask={onDailyTaskToggle}
-              rewardStatus={rewardStatus}
-              rewardError={rewardError}
-              onRetryReward={onRetryReward}
-            />
-          </div>
+          <FocusRewardCard
+            progress={focusRewardProgress}
+            persistenceError={rewardPersistenceError}
+            onRetryReward={onRetryReward}
+          />
         </section>
         <p className="col-span-full flex flex-wrap items-center justify-center gap-2 text-center text-[11px] font-semibold text-[var(--muted)]">
           Choose which apps to pause during Focus.
@@ -997,7 +1066,8 @@ function UsageContent({
   const showToast = (message: string, tone: 'success' | 'error') => {
     setToast({ message, tone })
     if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
-    toastTimerRef.current = window.setTimeout(() => setToast(null), 4000)
+    const duration = message.includes('NETWORK_ERROR') ? 10_000 : 4000
+    toastTimerRef.current = window.setTimeout(() => setToast(null), duration)
   }
 
   const updateAppLimit = (packageName: string, nextMinutes: number | null) => {
@@ -2089,21 +2159,18 @@ export default function App({
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
   const [penguins, setPenguins] = useState<CollectionPenguin[]>(MY_PENGUIN_COLLECTION)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
-  const [verificationOpen, setVerificationOpen] = useState(false)
-  const [verificationStage, setVerificationStage] = useState<'request' | 'decision'>('request')
-  const [notifications, setNotifications] = useState<AppNotification[]>([
-    {
-      id: 'notif-verification-1',
-      type: 'verification',
-      friendName: 'Maya Chen',
-      sourceApp: 'Instagram',
-      createdAt: 'Just now',
-    },
-  ])
+  const [notifications, setNotifications] = useState<AppNotification[]>([])
   const [currentUser, setCurrentUser] = useState<SocialUser>(
     () => socialData.currentUser ?? DEFAULT_CURRENT_USER,
   )
   const [focusTasks, setFocusTasks] = useState<FocusTask[]>(INITIAL_FOCUS_TASKS)
+  const [focusRewardProgress, setFocusRewardProgress] = useState<FocusRewardProgress>(
+    EMPTY_FOCUS_REWARD_PROGRESS,
+  )
+  const [focusRewardProgressReady, setFocusRewardProgressReady] = useState(false)
+  const [focusRewardPersistenceError, setFocusRewardPersistenceError] = useState<string | null>(
+    null,
+  )
   const [nextTaskId, setNextTaskId] = useState(INITIAL_FOCUS_TASKS.length + 1)
   const [darkMode, setDarkMode] = useState(initialDarkMode)
   const [pengies, setPengies] = useState(3240)
@@ -2113,12 +2180,105 @@ export default function App({
   const [openEditorRequest, setOpenEditorRequest] = useState(0)
   const [studyLengthMinutes, setStudyLengthMinutes] = useState(60)
   const [whitelist, setWhitelist] = useState<Whitelist>(EMPTY_WHITELIST)
-  const [taskRewardRequest, setTaskRewardRequest] =
-    useState<PendingTaskRewardRequest | null>(null)
-  const [taskRewardStatus, setTaskRewardStatus] =
-    useState<'idle' | 'pending' | 'rejected' | 'approved' | 'error'>('idle')
-  const [taskRewardError, setTaskRewardError] = useState<string | null>(null)
   const [keyboardOpen, setKeyboardOpen] = useState(false)
+  const focusRewardProgressRef = useRef(EMPTY_FOCUS_REWARD_PROGRESS)
+  const focusRewardPersistenceQueue = useRef(Promise.resolve())
+
+  const syncFocusRewardPenguins = async (earnedCount: number) => {
+    const collection = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
+    const existingIds = new Set(collection.map((penguin) => penguin.id))
+    const updated = [...collection]
+
+    for (let hour = 1; hour <= earnedCount; hour += 1) {
+      const id = `focus-reward-${hour}`
+      if (existingIds.has(id)) continue
+      updated.push({
+        id,
+        name: `Focus ${hour}`,
+        role: 'Focus Champion',
+        daysOld: 0,
+        pengiesRate: 8,
+        accent: '#27a9ca',
+        bodyTone: 'frost',
+        accessory: 'scarf',
+        facing: 'right',
+      })
+      existingIds.add(id)
+    }
+
+    if (updated.length !== collection.length) await savePenguinCollection(updated)
+    setPenguins(updated)
+  }
+
+  const onFocusWorkLogged = (sessionId: string, startedAt: number, seconds: number) => {
+    if (!focusRewardProgressReady) return
+    const previous = focusRewardProgressRef.current
+    const next = recordFocusWork(previous, { id: sessionId, startedAt }, seconds)
+    if (next === previous) return
+
+    focusRewardProgressRef.current = next
+    setFocusRewardProgress(next)
+    const previousRewardCount = Math.floor(previous.totalSeconds / SECONDS_PER_FOCUS_REWARD)
+    const nextRewardCount = Math.floor(next.totalSeconds / SECONDS_PER_FOCUS_REWARD)
+
+    focusRewardPersistenceQueue.current = focusRewardPersistenceQueue.current
+      .then(async () => {
+        await saveFocusRewardProgress(next)
+        if (nextRewardCount > previousRewardCount) {
+          await syncFocusRewardPenguins(nextRewardCount)
+        }
+        setFocusRewardPersistenceError(null)
+      })
+      .catch((error: unknown) => {
+        setFocusRewardPersistenceError(
+          error instanceof Error ? error.message : 'Focus reward progress could not be saved.',
+        )
+      })
+  }
+
+  const retryFocusRewardPersistence = async () => {
+    try {
+      if (!focusRewardProgressReady) {
+        const progress = await loadFocusRewardProgress()
+        focusRewardProgressRef.current = progress
+        setFocusRewardProgress(progress)
+        setFocusRewardProgressReady(true)
+      } else {
+        await focusRewardPersistenceQueue.current
+        await saveFocusRewardProgress(focusRewardProgressRef.current)
+      }
+      await syncFocusRewardPenguins(
+        Math.floor(focusRewardProgressRef.current.totalSeconds / SECONDS_PER_FOCUS_REWARD),
+      )
+      setFocusRewardPersistenceError(null)
+    } catch (error) {
+      setFocusRewardPersistenceError(
+        error instanceof Error ? error.message : 'Focus reward progress could not be saved.',
+      )
+    }
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      try {
+        const progress = await loadFocusRewardProgress()
+        if (cancelled) return
+        focusRewardProgressRef.current = progress
+        setFocusRewardProgress(progress)
+        setFocusRewardProgressReady(true)
+        await syncFocusRewardPenguins(Math.floor(progress.totalSeconds / SECONDS_PER_FOCUS_REWARD))
+      } catch (error) {
+        if (cancelled) return
+        setFocusRewardPersistenceError(
+          error instanceof Error ? error.message : 'Focus reward progress could not be loaded.',
+        )
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   useEffect(() => {
     const visualViewport = window.visualViewport
@@ -2262,153 +2422,6 @@ export default function App({
 
   const payoutMinutes = Math.max(0, Math.ceil((nextPayout - currentTime) / 60_000))
   const payoutLabel = `${Math.floor(payoutMinutes / 60)}h ${payoutMinutes % 60}m`
-  const awardingCycles = useRef(new Set<string>())
-
-  const awardTaskReward = async (request: PendingTaskRewardRequest) => {
-    if (request.rewarded || awardingCycles.current.has(request.cycleId)) return
-    awardingCycles.current.add(request.cycleId)
-    try {
-      const penguinId = `task-reward-${request.cycleId}`
-      const collection = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
-      if (!collection.some((penguin) => penguin.id === penguinId)) {
-        const rewardPenguin: CollectionPenguin = {
-          id: penguinId,
-          name: `Glacier ${collection.length + 1}`,
-          role: 'Task Champion',
-          daysOld: 0,
-          pengiesRate: 8,
-          accent: '#27a9ca',
-          bodyTone: 'frost',
-          accessory: 'scarf',
-          facing: 'right',
-        }
-        await savePenguinCollection([...collection, rewardPenguin])
-      }
-      const refreshed = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
-      setPenguins(refreshed)
-      const rewarded = { ...request, status: 'pending' as const, rewarded: true, lastStatusError: null }
-      await savePendingTaskRewardRequest(rewarded)
-      setTaskRewardRequest(rewarded)
-      setTaskRewardStatus('approved')
-      setTaskRewardError(null)
-    } catch (error) {
-      const message =
-        error instanceof Error ? error.message : 'The penguin reward could not be persisted.'
-      setTaskRewardStatus('error')
-      setTaskRewardError(message)
-    } finally {
-      awardingCycles.current.delete(request.cycleId)
-    }
-  }
-
-  const retryTaskReward = () => {
-    if (!taskRewardRequest || taskRewardRequest.rewarded) return
-    const attemptId =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `${taskRewardRequest.cycleId}-${Date.now()}`
-    const retry = createTaskRewardRequest(taskRewardRequest.cycleId, attemptId)
-    setTaskRewardRequest(retry)
-    setTaskRewardStatus('pending')
-    setTaskRewardError(null)
-    void (async () => {
-      try {
-        await savePendingTaskRewardRequest(retry)
-        await submitTaskRewardRequest(retry)
-      } catch (error) {
-        const message =
-          error instanceof Error ? error.message : 'The reward request could not be submitted.'
-        const failed = { ...retry, status: 'rejected' as const, lastStatusError: message }
-        setTaskRewardRequest(failed)
-        setTaskRewardStatus('rejected')
-        setTaskRewardError(message)
-        await savePendingTaskRewardRequest(failed)
-      }
-    })()
-  }
-
-  useEffect(() => {
-    let cancelled = false
-    void loadPendingTaskRewardRequest().then((request) => {
-      if (cancelled || !request) return
-      setTaskRewardRequest(request)
-      setTaskRewardStatus(request.rewarded ? 'approved' : request.status)
-      setTaskRewardError(request.lastStatusError)
-      if (request.rewarded) void awardTaskReward(request)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!taskRewardRequest || taskRewardRequest.rewarded) return
-    let cancelled = false
-    const poll = async () => {
-      const result = await checkTaskRewardRequestStatus(taskRewardRequest)
-      if (cancelled) return
-      if (result.status === 'approved') {
-        await awardTaskReward(taskRewardRequest)
-        return
-      }
-      if (result.status === 'rejected') {
-        const rejected = { ...taskRewardRequest, status: 'rejected' as const, lastStatusError: null }
-        setTaskRewardRequest(rejected)
-        setTaskRewardStatus('rejected')
-        setTaskRewardError(null)
-        await savePendingTaskRewardRequest(rejected)
-        return
-      }
-      if (result.errorCode) {
-        setTaskRewardStatus('error')
-        setTaskRewardError(
-          result.errorCode === 'NETWORK_ERROR'
-            ? NETWORK_ERROR_MESSAGE
-            : `Approval status check failed: ${result.errorCode}`,
-        )
-      }
-    }
-    void poll()
-    const interval = window.setInterval(poll, 10_000)
-    return () => {
-      cancelled = true
-      window.clearInterval(interval)
-    }
-  }, [taskRewardRequest])
-  const toggleTask = (taskNumber: number) => {
-    const next = new Set(completedTasks)
-    if (next.has(taskNumber)) next.delete(taskNumber)
-    else next.add(taskNumber)
-    setCompletedTasks(next)
-    if (completedTasks.size < TOTAL_DAILY_TASKS && next.size === TOTAL_DAILY_TASKS) {
-      const cycleId =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${Date.now()}-${Math.random().toString(36).slice(2)}`
-      const attemptId =
-        typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-          ? crypto.randomUUID()
-          : `${cycleId}-${Date.now()}`
-      const request = createTaskRewardRequest(cycleId, attemptId)
-      setTaskRewardRequest(request)
-      setTaskRewardStatus('pending')
-      setTaskRewardError(null)
-      void (async () => {
-        try {
-          await savePendingTaskRewardRequest(request)
-          await submitTaskRewardRequest(request)
-        } catch (error) {
-          const message =
-            error instanceof Error ? error.message : 'The reward request could not be submitted.'
-          setTaskRewardStatus('error')
-          setTaskRewardError(message)
-          const visibleRequest = { ...request, lastStatusError: message }
-          setTaskRewardRequest(visibleRequest)
-          await savePendingTaskRewardRequest(visibleRequest)
-        }
-      })()
-    }
-  }
 
   const handleDismissNotification = (id: string) => {
     setNotifications((current) => current.filter((item) => item.id !== id))
@@ -2464,10 +2477,6 @@ export default function App({
                 notifications={notifications}
                 darkMode={darkMode}
                 onClose={() => setNotificationsOpen(false)}
-                onSelectVerificationNotification={() => {
-                  setNotificationsOpen(false)
-                  setVerificationOpen(true)
-                }}
                 onDismissNotification={handleDismissNotification}
                 onClearAll={() => setNotifications([])}
               />
@@ -2478,7 +2487,11 @@ export default function App({
         <div className={activeNav === 'Focus' ? 'block' : 'hidden'}>
           <FocusPage
             focusTasks={focusTasks}
-            completedTasks={completedTasks}
+            focusRewardProgress={focusRewardProgress}
+            rewardProgressReady={focusRewardProgressReady}
+            rewardPersistenceError={focusRewardPersistenceError}
+            onFocusWorkLogged={onFocusWorkLogged}
+            onRetryReward={retryFocusRewardPersistence}
             nextTaskId={nextTaskId}
             onFocusTasksChange={setFocusTasks}
             onNextTaskIdChange={setNextTaskId}
@@ -2486,20 +2499,6 @@ export default function App({
               setIsFocusSessionActive(active)
               void setFocusSessionActive(active)
             }}
-            onTaskToggle={(taskId, completed) => {
-              const taskNumber =
-                taskId <= TOTAL_DAILY_TASKS ? taskId : ((taskId - 1) % TOTAL_DAILY_TASKS) + 1
-              setCompletedTasks((current) => {
-                const next = new Set(current)
-                if (completed) next.add(taskNumber)
-                else next.delete(taskNumber)
-                return next
-              })
-            }}
-            onDailyTaskToggle={toggleTask}
-            rewardStatus={taskRewardStatus}
-            rewardError={taskRewardError}
-            onRetryReward={retryTaskReward}
             onOpenAppLimits={() => {
               setActiveNav('Home')
               setOpenEditorRequest((request) => request + 1)
@@ -2576,19 +2575,6 @@ export default function App({
           </>
         ) : null}
       </section>
-      {verificationOpen && (
-        <ImageVerificationPopup
-          darkMode={darkMode}
-          stage={verificationStage}
-          onClose={() => setVerificationOpen(false)}
-          onChecked={() => setVerificationStage('decision')}
-          onResolve={() => {
-            setVerificationOpen(false)
-            setVerificationStage('request')
-            setNotifications((current) => current.filter((item) => item.type !== 'verification'))
-          }}
-        />
-      )}
 
       <nav
         className={`bottom-nav${keyboardOpen ? ' keyboard-open' : ''}`}

@@ -1,7 +1,16 @@
+import { clampLimitMinutes } from './storage'
+
 export interface NativeUsageStat {
   appName: string
   packageName: string
   minutes: number
+}
+
+export interface WeeklyUsageStat {
+  appName: string
+  packageName: string
+  /** Foreground minutes for each of the past seven local calendar days. */
+  dailyMinutes: number[]
 }
 
 export interface UsageSummary {
@@ -9,6 +18,11 @@ export interface UsageSummary {
   totalMinutes: number
   totalAppCount: number
   apps: NativeUsageStat[]
+}
+
+export interface WeeklyUsageSummary {
+  granted: boolean
+  apps: WeeklyUsageStat[]
 }
 
 /** One launcher-visible app as reported by the native Glacier plugin. */
@@ -26,6 +40,14 @@ export interface UsageRow {
   minutes: number
   color: string
   mark: string
+}
+
+export interface AppUsageSuggestion {
+  packageName: string
+  label: string
+  weeklyMinutes: number
+  averageDailyMinutes: number
+  suggestedDailyLimitMinutes: number
 }
 
 export const TOP_ROWS = 6
@@ -76,6 +98,33 @@ function firstTwoChars(name: string): string {
 /** Two-character avatar mark for an app label (shared by rows and the editor). */
 export function markForLabel(name: string): string {
   return firstTwoChars(name)
+}
+
+export function buildUsageSuggestions(
+  stats: WeeklyUsageStat[],
+  catalog: CatalogApp[],
+): AppUsageSuggestion[] {
+  const byPackage = new Map(catalog.map((app) => [app.packageName, app]))
+
+  return stats
+    .flatMap((stat) => {
+      const app = byPackage.get(stat.packageName)
+      const weeklyMinutes = stat.dailyMinutes.reduce((total, minutes) => total + minutes, 0)
+      const highUsageDays = stat.dailyMinutes.filter((minutes) => minutes > 60).length
+      if (!app || app.whitelisted || (highUsageDays <= 3 && weeklyMinutes <= 5 * 60)) {
+        return []
+      }
+      return [{ app, packageName: stat.packageName, weeklyMinutes }]
+    })
+    .sort((a, b) => b.weeklyMinutes - a.weeklyMinutes)
+    .slice(0, TOP_ROWS)
+    .map((stat) => ({
+      packageName: stat.packageName,
+      label: stat.app.label,
+      weeklyMinutes: stat.weeklyMinutes,
+      averageDailyMinutes: stat.weeklyMinutes / 7,
+      suggestedDailyLimitMinutes: clampLimitMinutes(Math.round(stat.weeklyMinutes / 14)),
+    }))
 }
 
 /**

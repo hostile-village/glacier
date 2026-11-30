@@ -2157,6 +2157,9 @@ body.glacier-maximized .bottom-nav {
   color: #809399;
   font-size: 11px;
 }
+.focus-task-row .focus-task-meta {
+  display: block;
+}
 .task-plan-progress {
   display: flex;
   align-items: center;
@@ -2181,6 +2184,10 @@ body.glacier-maximized .bottom-nav {
 .focus-task-row > div {
   display: flex;
   gap: 5px;
+}
+.focus-task-row .focus-task-actions {
+  flex-direction: column;
+  align-items: stretch;
 }
 .focus-task-row button {
   padding: 8px 10px;
@@ -2603,6 +2610,24 @@ body.glacier-maximized .bottom-nav {
   border-color: #383d63;
   background: #202441;
   color: var(--ink);
+}
+.dark-mode .session-task-row {
+  border-color: #383d63;
+  background: #202441;
+  color: var(--ink);
+}
+.dark-mode .session-task-row small {
+  color: var(--muted);
+}
+.dark-mode .session-task-check {
+  border-color: #575b82;
+}
+.dark-mode .session-task-row.completed {
+  border-color: #3a665f;
+  background: #1e393f;
+}
+.dark-mode .session-task-row.completed strong {
+  color: var(--muted);
 }
 .dark-mode .focus-task-row > span {
   color: #b8afff;

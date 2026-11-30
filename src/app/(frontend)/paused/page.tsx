@@ -3,12 +3,14 @@
 import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useSearchParams } from 'next/navigation'
-import { getItem } from '@/lib/storage'
+import {
+  DEFAULT_PAUSE_SECONDS,
+  MAX_PAUSE_SECONDS,
+  PAUSE_SECONDS_STORAGE_KEY,
+  getItem,
+} from '@/lib/storage'
 
-const DEFAULT_PAUSE_SECONDS = 20
 const MIN_PAUSE_SECONDS = 1
-const MAX_PAUSE_SECONDS = 300
-const STORAGE_KEY = 'glacier_pause_seconds'
 
 /** Validates the URL-fed pause length; null when absent or malformed. */
 function parsePauseSeconds(value: string | null): number | null {
@@ -58,7 +60,7 @@ function PausedScreenContent() {
     }
     let cancelled = false
     void (async () => {
-      const saved = await getItem(STORAGE_KEY)
+      const saved = await getItem(PAUSE_SECONDS_STORAGE_KEY)
       if (cancelled || !saved) return
       const parsed = Number.parseInt(saved, 10)
       if (Number.isFinite(parsed) && parsed >= MIN_PAUSE_SECONDS && parsed <= MAX_PAUSE_SECONDS) {

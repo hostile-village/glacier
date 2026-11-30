@@ -8,17 +8,42 @@ import {
   markOnboardingCompleted,
   saveOnboardingAnswers,
 } from '@/lib/onboarding'
-import { loadLocalUserState, saveLocalUserStateStrict, type FocusTask } from '@/lib/local-profile'
+import {
+  DEFAULT_LOCAL_USER_STATE,
+  loadLocalUserState,
+  saveLocalUserStateStrict,
+  STUDY_LENGTH_PRESETS,
+  type FocusTask,
+} from '@/lib/local-profile'
 import {
   getAppCatalog,
+  getWeeklyUsageData,
   getWatcherStatus,
+  openOverlaySettings,
+  openUsageAccessSettings,
   requestBatteryOptimizationExemption,
+  startWatcher,
 } from '@/lib/capacitor'
-import type { CatalogApp } from '@/lib/usage'
-import { loadAppLimits, saveAppLimitsStrict, type AppLimits } from '@/lib/storage'
+import {
+  buildUsageSuggestions,
+  formatMinutes,
+  type AppUsageSuggestion,
+  type CatalogApp,
+} from '@/lib/usage'
+import {
+  DEFAULT_PAUSE_SECONDS,
+  MAX_PAUSE_SECONDS,
+  MIN_PAUSE_SECONDS,
+  PAUSE_SECONDS_STORAGE_KEY,
+  getItem,
+  loadAppLimits,
+  saveAppLimitsStrict,
+  setItemStrict,
+  type AppLimits,
+} from '@/lib/storage'
 
 type Props = {
-  step: 1 | 2
+  step: 1 | 2 | 3 | 4
 }
 
 const DEFAULT_APP_LIMIT_MINUTES = 60
@@ -26,26 +51,51 @@ const DEFAULT_APP_LIMIT_MINUTES = 60
 export default function OnboardingQuestionnaire({ step }: Props) {
   const router = useRouter()
   const [apps, setApps] = useState<CatalogApp[]>([])
+  const [suggestions, setSuggestions] = useState<AppUsageSuggestion[]>([])
   const [limits, setLimits] = useState<AppLimits>({})
   const [minuteInputs, setMinuteInputs] = useState<Record<string, string>>({})
   const [appSearch, setAppSearch] = useState('')
   const [focusTasks, setFocusTasks] = useState<FocusTask[]>([])
+  const [studyLengthMinutes, setStudyLengthMinutes] = useState(
+    DEFAULT_LOCAL_USER_STATE.studyLengthMinutes,
+  )
+  const [pauseSeconds, setPauseSeconds] = useState(DEFAULT_PAUSE_SECONDS)
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [nextTaskId, setNextTaskId] = useState(1)
+  const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
+  const [editingTaskTitle, setEditingTaskTitle] = useState('')
+  const [editingTaskEstimate, setEditingTaskEstimate] = useState('')
+  const [editingTaskDueDate, setEditingTaskDueDate] = useState('')
   const [batteryOptimizationOffRequested, setBatteryOptimizationOffRequested] = useState(false)
   const [batteryOptimizationExempt, setBatteryOptimizationExempt] = useState(false)
+  const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false)
+  const [usageAccessGranted, setUsageAccessGranted] = useState(false)
+  const [watcherStarted, setWatcherStarted] = useState(false)
+  const [startingWatcher, setStartingWatcher] = useState(false)
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
+  const [usageAccessUnavailable, setUsageAccessUnavailable] = useState(false)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
+  const native = Capacitor.isNativePlatform()
+  const watcherPermissionsGranted = overlayPermissionGranted && usageAccessGranted
 
   useEffect(() => {
     let active = true
 
     async function load() {
       try {
+        if (native && step > 1) {
+          const status = await getWatcherStatus()
+          if (!active) return
+          if (!status.running || !status.overlayPermission || !status.usageAccess) {
+            router.replace('/onboarding-questions')
+            return
+          }
+        }
+
         const [catalog, savedLimits, answers] = await Promise.all([
-          step === 1 ? getAppCatalog() : Promise.resolve([]),
+          step === 2 || step === 3 ? getAppCatalog() : Promise.resolve([]),
           loadAppLimits(),
           loadOnboardingAnswers(),
         ])
@@ -53,16 +103,61 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         setApps(catalog)
         setLimits(savedLimits)
         setBatteryOptimizationOffRequested(answers.batteryOptimizationOffRequested)
-        if (step === 2) {
-          const localState = await loadLocalUserState()
-          if (!active) return
-          setFocusTasks(localState.focusTasks)
-          setNextTaskId(localState.nextTaskId)
+        if (step === 1) {
           const status = await getWatcherStatus()
           if (active) {
             setBatteryOptimizationExempt(status.batteryOptimizationExempt)
+            setOverlayPermissionGranted(status.overlayPermission)
+            setUsageAccessGranted(status.usageAccess)
+            setWatcherStarted(status.running)
             if (status.batteryOptimizationExempt) {
               setBatteryOptimizationOffRequested(true)
+            }
+          }
+        } else if (step === 2) {
+          const weeklyUsage = await getWeeklyUsageData()
+          if (!active) return
+          if (native && !weeklyUsage.granted) {
+            setUsageAccessUnavailable(true)
+            return
+          }
+          const nextSuggestions = buildUsageSuggestions(weeklyUsage.apps, catalog)
+          if (nextSuggestions.length === 0) {
+            router.replace('/onboarding-apps')
+            return
+          }
+          setSuggestions(nextSuggestions)
+          setLimits((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              nextSuggestions.map((suggestion) => [
+                suggestion.packageName,
+                suggestion.suggestedDailyLimitMinutes,
+              ]),
+            ),
+          }))
+          setMinuteInputs((current) => ({
+            ...current,
+            ...Object.fromEntries(
+              nextSuggestions.map((suggestion) => [
+                suggestion.packageName,
+                String(suggestion.suggestedDailyLimitMinutes),
+              ]),
+            ),
+          }))
+        } else if (step === 4) {
+          const [localState, savedPauseSeconds] = await Promise.all([
+            loadLocalUserState(),
+            getItem(PAUSE_SECONDS_STORAGE_KEY),
+          ])
+          if (!active) return
+          setFocusTasks(localState.focusTasks)
+          setNextTaskId(localState.nextTaskId)
+          setStudyLengthMinutes(localState.studyLengthMinutes)
+          if (savedPauseSeconds) {
+            const parsed = Number.parseInt(savedPauseSeconds, 10)
+            if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
+              setPauseSeconds(parsed)
             }
           }
         }
@@ -80,22 +175,25 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     return () => {
       active = false
     }
-  }, [step])
+  }, [native, router, step])
 
   useEffect(() => {
-    if (step !== 2 || !Capacitor.isNativePlatform()) return
+    if (step !== 1 || !Capacitor.isNativePlatform()) return
 
-    const refreshBatteryStatus = () => {
+    const refreshWatcherStatus = () => {
       void getWatcherStatus().then((status) => {
         setBatteryOptimizationExempt(status.batteryOptimizationExempt)
+        setOverlayPermissionGranted(status.overlayPermission)
+        setUsageAccessGranted(status.usageAccess)
+        setWatcherStarted(status.running)
         if (status.batteryOptimizationExempt) {
           setBatteryOptimizationOffRequested(true)
         }
       })
     }
-    refreshBatteryStatus()
-    document.addEventListener('visibilitychange', refreshBatteryStatus)
-    return () => document.removeEventListener('visibilitychange', refreshBatteryStatus)
+    refreshWatcherStatus()
+    document.addEventListener('visibilitychange', refreshWatcherStatus)
+    return () => document.removeEventListener('visibilitychange', refreshWatcherStatus)
   }, [step])
 
   function setAppLimit(packageName: string, value: number | null) {
@@ -114,6 +212,10 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     event.preventDefault()
     const title = newTaskTitle.trim()
     if (!title) return
+    setEditingTaskId(nextTaskId)
+    setEditingTaskTitle(title)
+    setEditingTaskEstimate('')
+    setEditingTaskDueDate('')
     setFocusTasks((tasks) => [
       ...tasks,
       { id: nextTaskId, title, estimateMinutes: null, dueDate: '', spentMinutes: 0 },
@@ -122,28 +224,143 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     setNewTaskTitle('')
   }
 
+  function saveFocusTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const title = editingTaskTitle.trim()
+    const estimateMinutes = editingTaskEstimate ? Number(editingTaskEstimate) : null
+    if (editingTaskId === null || !title) return
+    if (
+      estimateMinutes !== null &&
+      (!Number.isInteger(estimateMinutes) || estimateMinutes < 1 || estimateMinutes > 999)
+    ) {
+      return
+    }
+    setFocusTasks((tasks) =>
+      tasks.map((task) =>
+        task.id === editingTaskId
+          ? { ...task, title, estimateMinutes, dueDate: editingTaskDueDate }
+          : task,
+      ),
+    )
+    setEditingTaskId(null)
+    setEditingTaskTitle('')
+    setEditingTaskEstimate('')
+    setEditingTaskDueDate('')
+  }
+
+  function removeFocusTask(task: FocusTask) {
+    setFocusTasks((tasks) => tasks.filter((item) => item.id !== task.id))
+    if (editingTaskId === task.id) {
+      setEditingTaskId(null)
+      setEditingTaskTitle('')
+      setEditingTaskEstimate('')
+      setEditingTaskDueDate('')
+    }
+  }
+
+  async function openWatcherPermissionSettings(permission: 'overlay' | 'usage') {
+    setError('')
+    if (!Capacitor.isNativePlatform()) {
+      setError('Permission settings are available in the Android app.')
+      return
+    }
+    const opened =
+      permission === 'overlay' ? await openOverlaySettings() : await openUsageAccessSettings()
+    if (!opened) {
+      setError(
+        permission === 'overlay'
+          ? 'Could not open Display over other apps settings on this device.'
+          : 'Could not open Usage access settings on this device.',
+      )
+    }
+  }
+
   async function continueToNextStep() {
     setSaving(true)
     setError('')
     try {
-      await saveAppLimitsStrict(limits)
-      router.push('/onboarding-questions-cont')
+      if (step === 1) {
+        if (native) {
+          const status = await getWatcherStatus()
+          setBatteryOptimizationExempt(status.batteryOptimizationExempt)
+          setOverlayPermissionGranted(status.overlayPermission)
+          setUsageAccessGranted(status.usageAccess)
+          setWatcherStarted(status.running)
+          if (!status.running || !status.overlayPermission || !status.usageAccess) {
+            setError('Enable both watcher permissions and start the app watcher before continuing.')
+            setSaving(false)
+            return
+          }
+        }
+        router.push('/onboarding-suggestions')
+        return
+      }
+
+      if (step === 2 || step === 3) {
+        await saveAppLimitsStrict(limits)
+        router.push(step === 2 ? '/onboarding-apps' : '/onboarding-questions-cont')
+      }
     } catch {
       setError('Your app limits could not be saved. Please try again.')
       setSaving(false)
     }
   }
 
+  async function startOnboardingWatcher() {
+    setError('')
+    if (!native) {
+      setError('The app watcher can only be started in the Android app.')
+      return
+    }
+    if (!watcherPermissionsGranted) {
+      setError('Enable Display over other apps and Usage access before starting the watcher.')
+      return
+    }
+
+    setStartingWatcher(true)
+    try {
+      if (!(await startWatcher())) {
+        setError('Could not start the app watcher. Please try again.')
+        return
+      }
+
+      for (let attempt = 0; attempt < 30; attempt++) {
+        const status = await getWatcherStatus()
+        setBatteryOptimizationExempt(status.batteryOptimizationExempt)
+        setOverlayPermissionGranted(status.overlayPermission)
+        setUsageAccessGranted(status.usageAccess)
+        if (status.running) {
+          setWatcherStarted(true)
+          return
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100))
+      }
+      setError('The app watcher did not start. Please try again.')
+    } finally {
+      setStartingWatcher(false)
+    }
+  }
+
   async function finishOnboarding() {
+    if (native) {
+      const status = await getWatcherStatus()
+      if (!status.running || !status.overlayPermission || !status.usageAccess) {
+        setError('Enable both watcher permissions and start the app watcher before continuing.')
+        router.replace('/onboarding-questions')
+        return
+      }
+    }
     setSaving(true)
     setError('')
     try {
       const localState = await loadLocalUserState()
       await saveLocalUserStateStrict({
         ...localState,
+        studyLengthMinutes,
         focusTasks,
         nextTaskId: Math.max(localState.nextTaskId, nextTaskId),
       })
+      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(pauseSeconds))
       await saveOnboardingAnswers({ batteryOptimizationOffRequested })
       await markOnboardingCompleted()
       router.push('/')
@@ -175,26 +392,43 @@ export default function OnboardingQuestionnaire({ step }: Props) {
       app.label.toLowerCase().includes(normalizedAppSearch) ||
       app.packageName.toLowerCase().includes(normalizedAppSearch),
   )
+  const appsByPackage = new Map(apps.map((app) => [app.packageName, app]))
+  const visibleApps =
+    step === 2
+      ? suggestions.flatMap((suggestion) => {
+          const app = appsByPackage.get(suggestion.packageName)
+          return app ? [app] : []
+        })
+      : filteredApps
+  const studyLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(studyLengthMinutes))
 
   return (
-    <main className="min-h-screen bg-[radial-gradient(circle_at_top_left,#eefbfc,#dceff3_45%,#f8fbfb)] px-5 py-8 text-[#102d3b] sm:py-12">
-      <section className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md flex-col rounded-[30px] border border-white/80 bg-white/90 p-7 shadow-[0_24px_70px_rgba(26,91,109,.16)] backdrop-blur-xl sm:p-9">
+    <main className="min-h-screen bg-white px-5 py-8 text-[#102d3b] sm:py-12">
+      <section className="mx-auto flex min-h-[calc(100vh-4rem)] w-full flex-col sm:min-h-[calc(100vh-6rem)]">
         <div className="grid size-12 place-items-center rounded-2xl bg-gradient-to-br from-cyan-300 to-cyan-600 text-xl font-extrabold text-white">
           G
         </div>
         <div className="mt-10">
           <p className="text-[10px] font-extrabold uppercase tracking-[.18em] text-cyan-700">
-            {step === 1 ? 'Welcome to Glacier · Step 1 of 2' : 'Step 2 of 2'}
+            {step === 1 ? 'Welcome to Glacier · Step 1 of 4' : `Step ${step} of 4`}
           </p>
           <h1 className="mt-3 font-[Manrope] text-3xl font-extrabold leading-tight tracking-[-.045em]">
             {step === 1
-              ? 'User Behaviour & Productivity Assessment'
-              : 'PERSONAL GOALS & CUSTOM TASKS'}
+              ? 'Set up Glacier’s app watcher'
+              : step === 2
+                ? 'some suggestions...'
+                : step === 3
+                  ? 'User Behaviour & Productivity Assessment'
+                  : 'PERSONAL GOALS & CUSTOM TASKS'}
           </h1>
           <p className="mt-4 text-sm leading-6 text-slate-600">
             {step === 1
-              ? 'Choose the apps you want to set daily limits for. You can change these limits later.'
-              : 'Add tasks you would like to work on during your focus sessions. You can change them later.'}
+              ? 'Enable the permissions Glacier needs and start the app watcher before continuing.'
+              : step === 2
+                ? 'These apps stood out in your past week. Suggested daily limits are half your average daily usage.'
+                : step === 3
+                  ? 'Choose the apps you want to set daily limits for. You can change these limits later.'
+                  : 'Set your focus session and pause lengths, then add tasks you would like to work on. You can change these later.'}
           </p>
         </div>
 
@@ -203,8 +437,134 @@ export default function OnboardingQuestionnaire({ step }: Props) {
             Loading your saved answers…
           </p>
         ) : step === 1 ? (
+          <div className="mt-7 space-y-5">
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">
+                App watcher permissions
+              </legend>
+              <p className="text-sm leading-5 text-slate-700">
+                Allow these Android special-access permissions so Glacier can detect distracting
+                apps and show its pause screen.
+              </p>
+              <div className="mt-3 space-y-3">
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <strong className="block text-sm">Display over other apps</strong>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    Lets Glacier show the pause screen over a distracting app.
+                  </p>
+                  {overlayPermissionGranted ? (
+                    <p className="mt-2 text-xs font-bold text-emerald-800">
+                      Permission is enabled.
+                    </p>
+                  ) : (
+                    <button
+                      className="mt-2 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
+                      onClick={() => void openWatcherPermissionSettings('overlay')}
+                      type="button"
+                    >
+                      Open Display over other apps settings
+                    </button>
+                  )}
+                </div>
+                <div className="rounded-xl border border-slate-200 p-3">
+                  <strong className="block text-sm">Usage access</strong>
+                  <p className="mt-1 text-xs leading-5 text-slate-600">
+                    Lets Glacier read app usage data to detect which app is open.
+                  </p>
+                  {usageAccessGranted ? (
+                    <p className="mt-2 text-xs font-bold text-emerald-800">
+                      Permission is enabled.
+                    </p>
+                  ) : (
+                    <button
+                      className="mt-2 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
+                      onClick={() => void openWatcherPermissionSettings('usage')}
+                      type="button"
+                    >
+                      Open Usage access settings
+                    </button>
+                  )}
+                </div>
+              </div>
+            </fieldset>
+
+            {native && (
+              <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+                <legend className="px-1 text-xs font-bold text-slate-600">
+                  Start the app watcher
+                </legend>
+                <p className="text-sm leading-5 text-slate-700">
+                  Start Glacier’s watcher now. Both permissions above must be enabled before you can
+                  start it and continue setup.
+                </p>
+                <button
+                  className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:hover:bg-slate-300"
+                  disabled={!watcherPermissionsGranted || startingWatcher || watcherStarted}
+                  onClick={() => void startOnboardingWatcher()}
+                  type="button"
+                >
+                  {startingWatcher
+                    ? 'Starting…'
+                    : watcherStarted
+                      ? 'App watcher started'
+                      : 'Start app watcher'}
+                </button>
+                {watcherStarted && (
+                  <p className="mt-2 text-xs font-bold text-emerald-800" role="status">
+                    The app watcher is running.
+                  </p>
+                )}
+              </fieldset>
+            )}
+
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">
+                Battery optimization
+              </legend>
+              <p className="text-sm leading-5 text-slate-700">
+                Would you like to turn off battery optimization for Glacier so Android keeps the app
+                watcher running reliably?
+              </p>
+              {batteryOptimizationExempt ? (
+                <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+                  Battery optimization is off for Glacier.
+                </p>
+              ) : (
+                <div className="mt-3 flex flex-col gap-2">
+                  <button
+                    className="rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
+                    onClick={() => void openBatteryOptimizationSettings()}
+                    type="button"
+                  >
+                    Yes, open Android battery settings
+                  </button>
+                  <button
+                    className="rounded-xl border border-slate-300 px-4 py-3 text-xs font-extrabold text-slate-600"
+                    onClick={() => setBatteryOptimizationOffRequested(false)}
+                    type="button"
+                  >
+                    Not now
+                  </button>
+                </div>
+              )}
+            </fieldset>
+          </div>
+        ) : step === 2 || step === 3 ? (
           <div className="mt-7 space-y-3">
-            {apps.length > 0 && (
+            {usageAccessUnavailable ? (
+              <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm text-amber-950">
+                Usage data is unavailable. Return to permissions, enable Usage access, and start the
+                app watcher before continuing.
+                <button
+                  className="mt-3 block font-bold underline"
+                  onClick={() => router.replace('/onboarding-questions')}
+                  type="button"
+                >
+                  Back to permissions
+                </button>
+              </div>
+            ) : null}
+            {step === 3 && apps.length > 0 && (
               <input
                 aria-label="Search apps"
                 className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-sm text-[#102d3b] outline-none placeholder:text-slate-400 focus:border-cyan-600 focus:ring-2 focus:ring-cyan-100"
@@ -214,9 +574,10 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 value={appSearch}
               />
             )}
-            {filteredApps.map((app) => {
+            {visibleApps.map((app) => {
               const value = limits[app.packageName]
               const isLimited = typeof value === 'number'
+              const suggestion = suggestions.find((item) => item.packageName === app.packageName)
               return (
                 <div
                   className="rounded-2xl border border-slate-200 bg-white p-4"
@@ -236,6 +597,12 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                     />
                     <span>{app.label}</span>
                   </label>
+                  {suggestion && (
+                    <p className="ml-7 mt-2 text-xs leading-5 text-slate-500">
+                      {formatMinutes(suggestion.weeklyMinutes)} this week · Suggested daily limit:{' '}
+                      {suggestion.suggestedDailyLimitMinutes} minutes
+                    </p>
+                  )}
                   {app.whitelisted ? (
                     <p className="ml-7 mt-2 text-xs text-slate-500">
                       This app is protected and cannot be limited.
@@ -284,26 +651,102 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 </div>
               )
             })}
-            {apps.length === 0 && (
+            {!usageAccessUnavailable && apps.length === 0 && (
               <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
                 No apps are available to configure right now. You can set limits later in Glacier.
               </p>
             )}
-            {apps.length > 0 && filteredApps.length === 0 && (
+            {!usageAccessUnavailable && apps.length > 0 && visibleApps.length === 0 && (
               <p className="rounded-2xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
-                No apps match your search.
+                {step === 2 ? 'No suggestions to show.' : 'No apps match your search.'}
               </p>
             )}
           </div>
         ) : (
           <div className="mt-7 space-y-5">
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">Study preferences</legend>
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <span>
+                    <strong className="block text-sm">Study Length</strong>
+                    <small className="text-xs text-slate-500">Minutes per focus session</small>
+                  </span>
+                  <span className="flex items-center overflow-hidden rounded-lg border border-slate-300">
+                    <button
+                      aria-label="Decrease Study Length"
+                      className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
+                      disabled={studyLengthIndex === 0}
+                      onClick={() =>
+                        setStudyLengthMinutes(STUDY_LENGTH_PRESETS[studyLengthIndex - 1])
+                      }
+                      type="button"
+                    >
+                      ‹
+                    </button>
+                    <strong
+                      aria-label={`${studyLengthMinutes} minutes`}
+                      className="min-w-16 text-center text-xs"
+                    >
+                      {studyLengthMinutes} mins
+                    </strong>
+                    <button
+                      aria-label="Increase Study Length"
+                      className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
+                      disabled={studyLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
+                      onClick={() =>
+                        setStudyLengthMinutes(STUDY_LENGTH_PRESETS[studyLengthIndex + 1])
+                      }
+                      type="button"
+                    >
+                      ›
+                    </button>
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-3">
+                  <span>
+                    <strong className="block text-sm">Countdown Duration</strong>
+                    <small className="text-xs text-slate-500">
+                      Seconds before YES / NO appears
+                    </small>
+                  </span>
+                  <span className="flex items-center overflow-hidden rounded-lg border border-slate-300">
+                    <button
+                      aria-label="Decrease Pause Seconds"
+                      className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
+                      disabled={pauseSeconds <= MIN_PAUSE_SECONDS}
+                      onClick={() => setPauseSeconds(Math.max(MIN_PAUSE_SECONDS, pauseSeconds - 5))}
+                      type="button"
+                    >
+                      ‹
+                    </button>
+                    <strong
+                      aria-label={`${pauseSeconds} seconds`}
+                      className="min-w-16 text-center text-xs"
+                    >
+                      {pauseSeconds}s
+                    </strong>
+                    <button
+                      aria-label="Increase Pause Seconds"
+                      className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
+                      disabled={pauseSeconds >= MAX_PAUSE_SECONDS}
+                      onClick={() => setPauseSeconds(Math.min(MAX_PAUSE_SECONDS, pauseSeconds + 5))}
+                      type="button"
+                    >
+                      ›
+                    </button>
+                  </span>
+                </div>
+              </div>
+            </fieldset>
+
             <section className="task-manager-card">
               <div className="focus-card-heading">
                 <h3>Focus tasks</h3>
                 <span className="selected-count">{focusTasks.length} tasks</span>
               </div>
               <p className="card-description">
-                Add tasks to shape your focus sessions. You can edit them later in Focus.
+                Add tasks for later. Set an estimate and due date now, or edit them in Focus.
               </p>
               <form className="task-add-form" onSubmit={addFocusTask}>
                 <label>
@@ -311,7 +754,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                   <input
                     maxLength={100}
                     onChange={(event) => setNewTaskTitle(event.target.value)}
-                    placeholder="Add a task for this session"
+                    placeholder="Add a task for later"
                     value={newTaskTitle}
                   />
                 </label>
@@ -325,63 +768,109 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                     No tasks yet. Add one above to shape your session.
                   </p>
                 ) : (
-                  focusTasks.map((task, index) => (
-                    <article className="focus-task-row" key={task.id}>
-                      <span>{String(index + 1).padStart(2, '0')}</span>
-                      <div className="focus-task-copy">
-                        <strong>{task.title}</strong>
-                        <small>
-                          {task.estimateMinutes ? `${task.estimateMinutes} min` : 'No estimate'} ·{' '}
-                          {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}
-                        </small>
-                      </div>
-                      <button
-                        aria-label={`Remove ${task.title}`}
-                        className="focus-task-remove"
-                        onClick={() =>
-                          setFocusTasks((tasks) => tasks.filter((item) => item.id !== task.id))
-                        }
-                        type="button"
-                      >
-                        Remove
-                      </button>
-                    </article>
-                  ))
+                  focusTasks.map((task) =>
+                    editingTaskId === task.id ? (
+                      <form className="focus-task-edit" key={task.id} onSubmit={saveFocusTask}>
+                        <label className="task-title-field">
+                          <span className="sr-only">Edit task</span>
+                          <input
+                            autoFocus
+                            maxLength={100}
+                            onChange={(event) => setEditingTaskTitle(event.target.value)}
+                            value={editingTaskTitle}
+                          />
+                        </label>
+                        <div className="task-edit-details">
+                          <label>
+                            <span>Time estimate</span>
+                            <span className="time-estimate-input">
+                              <input
+                                aria-label="Time estimate in minutes"
+                                inputMode="numeric"
+                                max="999"
+                                min="1"
+                                onChange={(event) => setEditingTaskEstimate(event.target.value)}
+                                placeholder="0"
+                                type="number"
+                                value={editingTaskEstimate}
+                              />
+                              <b>min</b>
+                            </span>
+                          </label>
+                          <label>
+                            <span>Due date</span>
+                            <input
+                              onChange={(event) => setEditingTaskDueDate(event.target.value)}
+                              type="date"
+                              value={editingTaskDueDate}
+                            />
+                          </label>
+                        </div>
+                        <div className="task-edit-actions">
+                          <button disabled={!editingTaskTitle.trim()} type="submit">
+                            Save
+                          </button>
+                          <button
+                            onClick={() => {
+                              setEditingTaskId(null)
+                              setEditingTaskTitle('')
+                              setEditingTaskEstimate('')
+                              setEditingTaskDueDate('')
+                            }}
+                            type="button"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    ) : (
+                      <article className="focus-task-row" key={task.id}>
+                        <span>{String(task.id).padStart(2, '0')}</span>
+                        <div className="focus-task-copy">
+                          <strong>{task.title}</strong>
+                          <small className="focus-task-meta">
+                            {task.estimateMinutes ? `${task.estimateMinutes} min` : 'No estimate'} ·{' '}
+                            {task.dueDate ? `Due ${task.dueDate}` : 'No due date'}
+                          </small>
+                          <span className="task-plan-progress">
+                            <i
+                              aria-label={`${task.spentMinutes} of ${(task.estimateMinutes ?? 10) + task.spentMinutes} minutes complete`}
+                              role="progressbar"
+                              style={
+                                {
+                                  '--task-plan-progress': `${(task.spentMinutes / ((task.estimateMinutes ?? 10) + task.spentMinutes)) * 100}%`,
+                                } as React.CSSProperties
+                              }
+                            />
+                          </span>
+                        </div>
+                        <div className="focus-task-actions">
+                          <button
+                            onClick={() => {
+                              setEditingTaskId(task.id)
+                              setEditingTaskTitle(task.title)
+                              setEditingTaskEstimate(task.estimateMinutes?.toString() ?? '')
+                              setEditingTaskDueDate(task.dueDate)
+                            }}
+                            type="button"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            aria-label={`Remove ${task.title}`}
+                            className="focus-task-remove"
+                            onClick={() => removeFocusTask(task)}
+                            type="button"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </article>
+                    ),
+                  )
                 )}
               </div>
             </section>
-
-            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-              <legend className="px-1 text-xs font-bold text-slate-600">
-                Battery optimization
-              </legend>
-              <p className="text-sm leading-5 text-slate-700">
-                Would you like to turn off battery optimization for Glacier so Android keeps the app
-                watcher running reliably?
-              </p>
-              {batteryOptimizationExempt ? (
-                <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
-                  Battery optimization is off for Glacier.
-                </p>
-              ) : (
-                <div className="mt-3 flex flex-col gap-2">
-                  <button
-                    className="rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
-                    onClick={() => void openBatteryOptimizationSettings()}
-                    type="button"
-                  >
-                    Yes, open Android battery settings
-                  </button>
-                  <button
-                    className="rounded-xl border border-slate-300 px-4 py-3 text-xs font-extrabold text-slate-600"
-                    onClick={() => setBatteryOptimizationOffRequested(false)}
-                    type="button"
-                  >
-                    Not now
-                  </button>
-                </div>
-              )}
-            </fieldset>
           </div>
         )}
 
@@ -401,14 +890,20 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         )}
 
         <div className="mt-auto flex flex-col gap-3 pt-8">
-          {step === 1 ? (
+          {step < 4 ? (
             <button
               className={buttonClass}
-              disabled={loading || saving || loadFailed}
+              disabled={
+                loading ||
+                saving ||
+                loadFailed ||
+                (step === 1 && native && (!watcherStarted || !watcherPermissionsGranted)) ||
+                (step === 2 && usageAccessUnavailable)
+              }
               onClick={() => void continueToNextStep()}
               type="button"
             >
-              {saving ? 'Saving…' : 'Continue'}
+              {saving ? 'Saving…' : step === 2 ? 'Continue to all apps' : 'Continue'}
             </button>
           ) : (
             <button

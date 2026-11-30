@@ -9,7 +9,15 @@ import {
   startWatcher,
 } from '@/lib/capacitor'
 import type { SocialData, SocialUser } from '@/lib/social-types'
-import { getItem, setItem } from '@/lib/storage'
+import { STUDY_LENGTH_PRESETS } from '@/lib/local-profile'
+import {
+  DEFAULT_PAUSE_SECONDS,
+  MAX_PAUSE_SECONDS,
+  MIN_PAUSE_SECONDS,
+  PAUSE_SECONDS_STORAGE_KEY,
+  getItem,
+  setItem,
+} from '@/lib/storage'
 
 const avatarColors: Record<string, string> = {
   violet: 'from-violet-400 to-indigo-600',
@@ -18,10 +26,6 @@ const avatarColors: Record<string, string> = {
   green: 'from-emerald-300 to-teal-600',
   gold: 'from-amber-300 to-orange-500',
 }
-
-const studyLengthPresets = [15, 30, 45, 60, 75, 90, 105, 120]
-const DEFAULT_PAUSE_SECONDS = 20
-const PAUSE_SECONDS_STORAGE_KEY = 'glacier_pause_seconds'
 
 function Avatar({ user, small = false }: { user: SocialUser; small?: boolean }) {
   return (
@@ -159,7 +163,7 @@ export function SettingsPage({
       const saved = await getItem(PAUSE_SECONDS_STORAGE_KEY)
       if (cancelled || !saved) return
       const parsed = Number.parseInt(saved, 10)
-      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= 300) {
+      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
         setPauseSeconds(parsed)
       }
     })()
@@ -169,12 +173,12 @@ export function SettingsPage({
   }, [])
 
   const updatePauseSeconds = (next: number) => {
-    const clamped = Math.max(5, Math.min(300, next))
+    const clamped = Math.max(MIN_PAUSE_SECONDS, Math.min(MAX_PAUSE_SECONDS, next))
     setPauseSeconds(clamped)
     void setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
   }
 
-  const studyLengthIndex = Math.max(0, studyLengthPresets.indexOf(studyLengthMinutes))
+  const studyLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(studyLengthMinutes))
 
   return (
     <section className="grid gap-4 pb-4">
@@ -257,7 +261,7 @@ export function SettingsPage({
                     aria-label="Decrease Study Length"
                     className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
                     disabled={studyLengthIndex === 0}
-                    onClick={() => onStudyLengthChange(studyLengthPresets[studyLengthIndex - 1])}
+                    onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex - 1])}
                     type="button"
                   >
                     ‹
@@ -271,8 +275,8 @@ export function SettingsPage({
                   <button
                     aria-label="Increase Study Length"
                     className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                    disabled={studyLengthIndex === studyLengthPresets.length - 1}
-                    onClick={() => onStudyLengthChange(studyLengthPresets[studyLengthIndex + 1])}
+                    disabled={studyLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
+                    onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex + 1])}
                     type="button"
                   >
                     ›
@@ -305,7 +309,7 @@ export function SettingsPage({
                 <button
                   aria-label="Decrease Pause Seconds"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={pauseSeconds <= 5}
+                  disabled={pauseSeconds <= MIN_PAUSE_SECONDS}
                   onClick={() => updatePauseSeconds(pauseSeconds - 5)}
                   type="button"
                 >
@@ -320,7 +324,7 @@ export function SettingsPage({
                 <button
                   aria-label="Increase Pause Seconds"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={pauseSeconds >= 300}
+                  disabled={pauseSeconds >= MAX_PAUSE_SECONDS}
                   onClick={() => updatePauseSeconds(pauseSeconds + 5)}
                   type="button"
                 >

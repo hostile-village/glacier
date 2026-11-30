@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { buildUsageList, colorForPackage, formatMinutes, TOP_ROWS } from '../src/lib/usage'
+import {
+  buildUsageList,
+  buildUsageSuggestions,
+  colorForPackage,
+  formatMinutes,
+  TOP_ROWS,
+} from '../src/lib/usage'
 
 describe('formatMinutes', () => {
   it('formats minutes as compact duration', () => {
@@ -77,6 +83,79 @@ describe('buildUsageList', () => {
       CATALOG,
     )
     expect(rows).toHaveLength(1)
+  })
+})
+
+describe('buildUsageSuggestions', () => {
+  it('flags high daily or weekly usage, applies strict thresholds, and halves average daily usage', () => {
+    const catalog = [
+      { packageName: 'daily', label: 'Daily', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'weekly', label: 'Weekly', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'exact', label: 'Exact', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'three-days', label: 'Three days', whitelisted: false, todayMinutes: 0 },
+      { packageName: 'protected', label: 'Protected', whitelisted: true, todayMinutes: 0 },
+    ]
+    const suggestions = buildUsageSuggestions(
+      [
+        { packageName: 'daily', appName: 'Daily', dailyMinutes: [61, 61, 61, 61, 0, 0, 0] },
+        { packageName: 'weekly', appName: 'Weekly', dailyMinutes: [50, 50, 50, 50, 50, 50, 1] },
+        { packageName: 'exact', appName: 'Exact', dailyMinutes: [60, 60, 60, 60, 60, 0, 0] },
+        {
+          packageName: 'three-days',
+          appName: 'Three days',
+          dailyMinutes: [61, 61, 61, 0, 0, 0, 0],
+        },
+        {
+          packageName: 'protected',
+          appName: 'Protected',
+          dailyMinutes: [120, 120, 120, 120, 0, 0, 0],
+        },
+        {
+          packageName: 'not-in-catalog',
+          appName: 'Unknown',
+          dailyMinutes: [60, 60, 60, 60, 60, 0, 0],
+        },
+      ],
+      catalog,
+    )
+
+    expect(suggestions).toEqual([
+      {
+        packageName: 'weekly',
+        label: 'Weekly',
+        weeklyMinutes: 301,
+        averageDailyMinutes: 43,
+        suggestedDailyLimitMinutes: 22,
+      },
+      {
+        packageName: 'daily',
+        label: 'Daily',
+        weeklyMinutes: 244,
+        averageDailyMinutes: 244 / 7,
+        suggestedDailyLimitMinutes: 17,
+      },
+    ])
+  })
+
+  it('sorts by weekly usage and caps recommendations at six', () => {
+    const stats = Array.from({ length: 8 }, (_, index) => ({
+      packageName: `app-${index}`,
+      appName: `App ${index}`,
+      dailyMinutes: [60 + index, 50, 50, 50, 50, 50, 50],
+    }))
+    const catalog = stats.map((stat) => ({
+      packageName: stat.packageName,
+      label: stat.appName,
+      whitelisted: false,
+      todayMinutes: 0,
+    }))
+
+    const suggestions = buildUsageSuggestions(stats, catalog)
+
+    expect(suggestions).toHaveLength(TOP_ROWS)
+    expect(suggestions.map((suggestion) => suggestion.weeklyMinutes)).toEqual([
+      367, 366, 365, 364, 363, 362,
+    ])
   })
 })
 

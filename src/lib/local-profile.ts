@@ -110,6 +110,8 @@ export type LocalUserState = {
   darkMode: boolean
 }
 
+export const STUDY_LENGTH_PRESETS = [15, 30, 45, 60, 75, 90, 105, 120]
+
 export const DEFAULT_LOCAL_USER_STATE: LocalUserState = {
   currentUser: DEFAULT_CURRENT_USER,
   studyLengthMinutes: 60,
