@@ -295,7 +295,7 @@ class AppWatcherService : Service() {
                 "&limit=$limitMinutes&used=$usedMinutes"
             } else ""
         val url = OVERLAY_BASE_URL + "assets/paused.html?app=" + Uri.encode(label) +
-            contextParams + "&pause=$pauseSeconds"
+            contextParams + "&pause=$pauseSeconds" + readPenguinContextParams()
         if (limitMinutes != null && usedMinutes != null) {
             Log.i(TAG, "Loading limit pause overlay for $pkg ($label, ${usedMinutes}m of ${limitMinutes}m limit)")
         } else {
@@ -499,6 +499,32 @@ class AppWatcherService : Service() {
             parsed
         } else {
             DEFAULT_PAUSE_SECONDS
+        }
+    }
+
+    /** Adds the first penguin's hourly production and remaining island count to the pause URL. */
+    private fun readPenguinContextParams(): String {
+        val raw = capacitorPreferences().getString(PENGUIN_COLLECTION_STORAGE_KEY, null) ?: return ""
+        val penguins = try {
+            JSONArray(raw)
+        } catch (error: JSONException) {
+            Log.e(TAG, "Invalid stored penguin collection", error)
+            return ""
+        }
+        if (penguins.length() == 0) return ""
+
+        return buildString {
+            append("&penguinsRemaining=")
+            append(penguins.length() - 1)
+
+            val pengiesPerHour = penguins.optJSONObject(0)
+                ?.optDouble("pengiesRate", Double.NaN)
+                ?.div(2.0)
+                ?.takeIf { it.isFinite() && it >= 0.0 }
+            if (pengiesPerHour != null) {
+                append("&pengiesPerHour=")
+                append(pengiesPerHour)
+            }
         }
     }
 

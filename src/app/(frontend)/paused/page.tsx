@@ -20,12 +20,28 @@ function parsePauseSeconds(value: string | null): number | null {
   return parsed
 }
 
+function parseNonNegativeNumber(value: string | null): number | null {
+  if (value === null || value.trim() === '') return null
+  const parsed = Number(value)
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+}
+
 function PausedScreenContent() {
   const searchParams = useSearchParams()
   const appName = searchParams.get('app')?.trim() || 'Instagram'
   const urlPauseSeconds = parsePauseSeconds(searchParams.get('pause'))
+  const pengiesPerHour = parseNonNegativeNumber(searchParams.get('pengiesPerHour'))
+  const penguinsRemaining = parseNonNegativeNumber(searchParams.get('penguinsRemaining'))
   const limitMinutes = searchParams.get('limit')
   const usedMinutes = searchParams.get('used')
+  const confirmParams = new URLSearchParams()
+  if (pengiesPerHour !== null) confirmParams.set('pengiesPerHour', String(pengiesPerHour))
+  if (penguinsRemaining !== null && Number.isInteger(penguinsRemaining)) {
+    confirmParams.set('penguinsRemaining', String(penguinsRemaining))
+  }
+  const confirmQuery = confirmParams.toString()
+  const confirmHref =
+    confirmQuery ? `/paused/confirm?${confirmQuery}` : '/paused/confirm'
 
   const [secondsLeft, setSecondsLeft] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)
   const [totalSeconds, setTotalSeconds] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)
@@ -106,7 +122,7 @@ function PausedScreenContent() {
             </p>
             <div className="grid grid-cols-2 gap-3">
               <Link
-                href="/paused/confirm"
+                href={confirmHref}
                 className="rounded-2xl bg-cyan-400 px-5 py-3.5 font-[Manrope] text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-cyan-300 active:scale-[0.98]"
               >
                 YES

@@ -11,11 +11,35 @@ import { loadPenguinCollection } from '@/lib/penguins'
 
 export default function PauseConfirmationPage() {
   const [selectedPenguin, setSelectedPenguin] = useState<CollectionPenguin | null>(null)
+  const [pengiesPerHour, setPengiesPerHour] = useState<number | null>(null)
+  const [penguinsRemaining, setPenguinsRemaining] = useState<number | null>(null)
 
   useEffect(() => {
     let cancelled = false
     void loadPenguinCollection(MY_PENGUIN_COLLECTION).then((penguins) => {
-      if (!cancelled) setSelectedPenguin(penguins[0] ?? null)
+      if (cancelled) return
+      const penguin = penguins[0] ?? null
+      const params = new URLSearchParams(window.location.search)
+      const rateParam = params.get('pengiesPerHour')
+      const countParam = params.get('penguinsRemaining')
+      const urlRate = rateParam?.trim() ? Number(rateParam) : Number.NaN
+      const urlCount = countParam?.trim() ? Number(countParam) : Number.NaN
+
+      setSelectedPenguin(penguin)
+      setPengiesPerHour(
+        Number.isFinite(urlRate) && urlRate >= 0
+          ? urlRate
+          : penguin
+            ? penguin.pengiesRate / 2
+            : null,
+      )
+      setPenguinsRemaining(
+        Number.isInteger(urlCount) && urlCount >= 0
+          ? urlCount
+          : penguins.length > 0
+            ? penguins.length - 1
+            : null,
+      )
     })
     return () => {
       cancelled = true
@@ -36,6 +60,26 @@ export default function PauseConfirmationPage() {
             ? `Proceeding will stun ${selectedPenguin.name}. Continue?`
             : 'Proceeding will stun one of your penguins. Continue?'}
         </h1>
+
+        {(pengiesPerHour !== null || penguinsRemaining !== null) && (
+          <div className="mt-4 grid grid-cols-2 gap-3 text-left">
+            {pengiesPerHour !== null && (
+              <p className="rounded-xl border border-white/10 bg-slate-950/30 p-3 text-xs text-cyan-100">
+                Produces{' '}
+                <strong className="text-white">
+                  {pengiesPerHour.toLocaleString(undefined, { maximumFractionDigits: 1 })}
+                </strong>{' '}
+                pengies/hour
+              </p>
+            )}
+            {penguinsRemaining !== null && (
+              <p className="rounded-xl border border-white/10 bg-slate-950/30 p-3 text-xs text-cyan-100">
+                <strong className="text-white">{penguinsRemaining}</strong>{' '}
+                {penguinsRemaining === 1 ? 'penguin' : 'penguins'} left on your island
+              </p>
+            )}
+          </div>
+        )}
 
         {selectedPenguin ? (
           <div className="mt-6 rounded-2xl border border-white/15 bg-slate-950/40 p-4 shadow-inner">
