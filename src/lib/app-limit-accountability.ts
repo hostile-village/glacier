@@ -367,109 +367,101 @@ function statusRequestUrl(params: URLSearchParams): string {
   return `${new URL('status', APP_LIMIT_APPROVAL_BASE_URL)}?${params.toString()}`
 }
 
+async function postApprovalRequest(payload: object): Promise<void> {
+  let response: Response
+  try {
+    response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    })
+  } catch {
+    throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+  }
+  if (!response.ok) {
+    const code = httpErrorCode(response)
+    throw new LimitRequestError(code, `The approval server returned ${code}.`)
+  }
+
+  let acknowledgement: unknown
+  try {
+    acknowledgement = await response.json()
+  } catch {
+    throw new LimitRequestError(
+      'INVALID_RESPONSE',
+      'The approval server returned an invalid response.',
+    )
+  }
+  if (typeof acknowledgement !== 'object' || acknowledgement === null) {
+    throw new LimitRequestError(
+      'INVALID_RESPONSE',
+      'The approval server returned an invalid response.',
+    )
+  }
+  const data = acknowledgement as Record<string, unknown>
+  if (data.status !== 'pending' || typeof data.requestId !== 'string' || !data.requestId) {
+    throw new LimitRequestError(
+      'INVALID_RESPONSE',
+      'The approval server returned an invalid response.',
+    )
+  }
+}
+
 export async function submitLimitRequest(
   request: PendingLimitRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(async () => {
-    let response: Response
-    try {
-      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestType: 'app_limit',
-          packageName: request.packageName,
-          appName: request.appName,
-          currentLimit: request.currentLimit,
-          targetLimit: request.targetLimit,
-          message: request.message,
-        }),
-      })
-    } catch {
-      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-    }
-    if (!response.ok) {
-      const code = httpErrorCode(response)
-      throw new LimitRequestError(code, `The approval server returned ${code}.`)
-    }
-  }, onStateChange)
+  await submitWithRetries(
+    () =>
+      postApprovalRequest({
+        requestType: 'app_limit',
+        packageName: request.packageName,
+        appName: request.appName,
+        currentLimit: request.currentLimit,
+        targetLimit: request.targetLimit,
+        message: request.message,
+      }),
+    onStateChange,
+  )
 }
 
 export async function submitFocusPauseRequest(
   request: PendingFocusPauseRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(async () => {
-    let response: Response
-    try {
-      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestType: 'focus_pause',
-          packageName: request.packageName,
-          appName: request.appName,
-          currentPauseEnabled: true,
-          targetPauseEnabled: false,
-          message: request.message,
-        }),
-      })
-    } catch {
-      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-    }
-    if (!response.ok) {
-      const code = httpErrorCode(response)
-      throw new LimitRequestError(code, `The approval server returned ${code}.`)
-    }
-  }, onStateChange)
+  await submitWithRetries(
+    () =>
+      postApprovalRequest({
+        requestType: 'focus_pause',
+        packageName: request.packageName,
+        appName: request.appName,
+        currentPauseEnabled: true,
+        targetPauseEnabled: false,
+        message: request.message,
+      }),
+    onStateChange,
+  )
 }
 
 export async function submitFriendControlDisableRequest(): Promise<void> {
   const request = createFriendControlDisableRequest()
-  await submitWithRetries(async () => {
-    let response: Response
-    try {
-      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(request),
-      })
-    } catch {
-      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-    }
-    if (!response.ok) {
-      const code = httpErrorCode(response)
-      throw new LimitRequestError(code, `The approval server returned ${code}.`)
-    }
-  })
+  await submitWithRetries(() => postApprovalRequest(request))
 }
 
 export async function submitPauseCountdownRequest(
   request: PendingPauseCountdownRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(async () => {
-    let response: Response
-    try {
-      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestType: 'pause_countdown',
-          currentPauseSeconds: request.currentPauseSeconds,
-          targetPauseSeconds: request.targetPauseSeconds,
-          message: request.message,
-        }),
-      })
-    } catch {
-      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-    }
-    if (!response.ok) {
-      const code = httpErrorCode(response)
-      throw new LimitRequestError(code, `The approval server returned ${code}.`)
-    }
-  }, onStateChange)
+  await submitWithRetries(
+    () =>
+      postApprovalRequest({
+        requestType: 'pause_countdown',
+        currentPauseSeconds: request.currentPauseSeconds,
+        targetPauseSeconds: request.targetPauseSeconds,
+        message: request.message,
+      }),
+    onStateChange,
+  )
 }
 
 export async function checkLimitRequestStatus(
@@ -646,28 +638,17 @@ export async function submitTaskRewardRequest(
   request: PendingTaskRewardRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(async () => {
-    let response: Response
-    try {
-      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          requestType: 'task_reward',
-          cycleId: request.cycleId,
-          attemptId: request.attemptId,
-          completedTaskCount: 5,
-          message: request.message,
-        }),
-      })
-    } catch {
-      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-    }
-    if (!response.ok) {
-      const code = httpErrorCode(response)
-      throw new LimitRequestError(code, `The approval server returned ${code}.`)
-    }
-  }, onStateChange)
+  await submitWithRetries(
+    () =>
+      postApprovalRequest({
+        requestType: 'task_reward',
+        cycleId: request.cycleId,
+        attemptId: request.attemptId,
+        completedTaskCount: 5,
+        message: request.message,
+      }),
+    onStateChange,
+  )
 }
 
 export async function checkTaskRewardRequestStatus(

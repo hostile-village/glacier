@@ -16,6 +16,13 @@ const REQUEST: PendingPauseCountdownRequest = {
   lastStatusError: null,
 }
 
+function acceptedPostResponse(): Response {
+  return new Response(JSON.stringify({ status: 'pending', requestId: 'request-1' }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('pause-countdown accountability', () => {
@@ -33,7 +40,7 @@ describe('pause-countdown accountability', () => {
   })
 
   it('submits the exact requested timer change', async () => {
-    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    const fetchMock = vi.fn(async () => acceptedPostResponse())
     vi.stubGlobal('fetch', fetchMock)
     await submitPauseCountdownRequest(REQUEST)
     expect(fetchMock).toHaveBeenCalledWith(

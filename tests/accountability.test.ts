@@ -32,6 +32,13 @@ const REQUEST: PendingLimitRequest = {
   lastStatusError: null,
 }
 
+function acceptedPostResponse(): Response {
+  return new Response(JSON.stringify({ status: 'pending', requestId: 'request-1' }), {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  })
+}
+
 afterEach(() => vi.unstubAllGlobals())
 
 describe('app-limit accountability', () => {
@@ -80,7 +87,7 @@ describe('app-limit accountability', () => {
   })
 
   it('submits the generic JSON message field', async () => {
-    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    const fetchMock = vi.fn(async () => acceptedPostResponse())
     vi.stubGlobal('fetch', fetchMock)
     await submitLimitRequest(REQUEST)
     expect(fetchMock).toHaveBeenCalledWith(
@@ -116,7 +123,7 @@ describe('app-limit accountability', () => {
     ).toEqual({
       [request.packageName]: request,
     })
-    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    const fetchMock = vi.fn(async () => acceptedPostResponse())
     vi.stubGlobal('fetch', fetchMock)
     await submitFocusPauseRequest(request)
     expect(fetchMock).toHaveBeenCalledWith(
@@ -138,7 +145,7 @@ describe('app-limit accountability', () => {
 
   it('submits a friend-control disable request to the approval server', async () => {
     const request = createFriendControlDisableRequest()
-    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    const fetchMock = vi.fn(async () => acceptedPostResponse())
     vi.stubGlobal('fetch', fetchMock)
 
     await submitFriendControlDisableRequest()
@@ -287,7 +294,7 @@ describe('app-limit accountability', () => {
     const request = createTaskRewardRequest('cycle-1', 'attempt-1')
     expect(parsePendingTaskRewardRequest(JSON.stringify(request))).toEqual(request)
 
-    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    const fetchMock = vi.fn(async () => acceptedPostResponse())
     vi.stubGlobal('fetch', fetchMock)
     await submitTaskRewardRequest(request)
     expect(fetchMock).toHaveBeenCalledWith(
@@ -467,6 +474,16 @@ describe('app-limit accountability', () => {
     expect(states.at(-1)).toEqual({
       submissionAttempts: MAX_SUBMISSION_ATTEMPTS,
       lastSubmissionError: 'NETWORK_ERROR',
+    })
+  })
+
+  it('does not treat a successful HTTP response without an acknowledgement as submitted', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(JSON.stringify({ status: 'pending' }), { status: 200 })),
+    )
+    await expect(submitLimitRequest(REQUEST)).rejects.toMatchObject({
+      code: 'INVALID_RESPONSE',
     })
   })
 
