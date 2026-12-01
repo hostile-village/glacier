@@ -185,26 +185,28 @@ export default function AppPermissionControls({
 
   return (
     <>
-      <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-        <legend className="px-1 text-xs font-bold text-slate-600">App watcher permissions</legend>
-        <p className="text-sm leading-5 text-slate-700">
+      <fieldset className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 text-[var(--ink)]">
+        <legend className="px-1 text-xs font-bold text-[var(--muted)]">
+          App watcher permissions
+        </legend>
+        <p className="text-sm leading-5 text-[var(--muted)]">
           Allow both so Glacier can detect distracting apps and show its pause screen.
         </p>
         <div className="mt-3 space-y-3">
           <div
             className={`rounded-xl border p-3 ${
               watcherStatus.overlayPermission
-                ? 'border-emerald-300 bg-emerald-50'
-                : 'border-slate-200'
+                ? 'border-[var(--permission-success-border)] bg-[var(--permission-success-bg)]'
+                : 'border-[var(--line)] bg-[var(--ice)]'
             }`}
           >
             <strong className="block text-sm">Display over other apps</strong>
-            <p className="mt-1 text-xs leading-5 text-slate-600">
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
               Shows Glacier’s pause screen over other apps.
             </p>
             {watcherStatus.overlayPermission ? (
               <p
-                className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800"
+                className="mt-2 flex items-center gap-2 text-xs font-bold text-[var(--permission-success)]"
                 role="status"
               >
                 <svg aria-hidden="true" className="size-5 shrink-0" fill="none" viewBox="0 0 20 20">
@@ -231,14 +233,16 @@ export default function AppPermissionControls({
           </div>
           <div
             className={`rounded-xl border p-3 ${
-              watcherStatus.usageAccess ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'
+              watcherStatus.usageAccess
+                ? 'border-[var(--permission-success-border)] bg-[var(--permission-success-bg)]'
+                : 'border-[var(--line)] bg-[var(--ice)]'
             }`}
           >
             <strong className="block text-sm">Usage access</strong>
-            <p className="mt-1 text-xs leading-5 text-slate-600">Detects which app is open.</p>
+            <p className="mt-1 text-xs leading-5 text-[var(--muted)]">Detects which app is open.</p>
             {watcherStatus.usageAccess ? (
               <p
-                className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800"
+                className="mt-2 flex items-center gap-2 text-xs font-bold text-[var(--permission-success)]"
                 role="status"
               >
                 <svg aria-hidden="true" className="size-5 shrink-0" fill="none" viewBox="0 0 20 20">
@@ -267,26 +271,26 @@ export default function AppPermissionControls({
       </fieldset>
 
       <fieldset
-        className="rounded-2xl border border-slate-200 bg-white p-4"
+        className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 text-[var(--ink)]"
         id="focus-session-notifications-settings"
         tabIndex={-1}
       >
-        <legend className="px-1 text-xs font-bold text-slate-600">
+        <legend className="px-1 text-xs font-bold text-[var(--muted)]">
           Focus session notifications
         </legend>
-        <p className="text-sm leading-5 text-slate-700">
+        <p className="text-sm leading-5 text-[var(--muted)]">
           Allow notifications to see your focus timer and receive an alert when a session ends.
         </p>
         {notificationAccessAvailable === null ? (
-          <p className="mt-3 text-xs text-slate-500" role="status">
+          <p className="mt-3 text-xs text-[var(--muted)]" role="status">
             Checking notification access…
           </p>
         ) : !notificationAccessAvailable ? (
-          <p className="mt-3 text-xs text-slate-500">
+          <p className="mt-3 text-xs text-[var(--muted)]">
             Notifications are not available in this browser.
           </p>
         ) : notificationAccessGranted ? (
-          <p className="mt-3 text-xs font-bold text-emerald-800" role="status">
+          <p className="mt-3 text-xs font-bold text-[var(--permission-success)]" role="status">
             Notification access enabled.
           </p>
         ) : (
@@ -301,7 +305,7 @@ export default function AppPermissionControls({
                 {requestingNotificationAccess ? 'Requesting…' : 'Enable notifications'}
               </button>
               <button
-                className="w-full rounded-xl border border-slate-300 px-4 py-3 text-xs font-extrabold text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+                className="w-full rounded-xl border border-[var(--line)] px-4 py-3 text-xs font-extrabold text-[var(--muted)] transition hover:bg-[var(--ice)] disabled:cursor-not-allowed disabled:opacity-60"
                 disabled={openingNotificationSettings}
                 onClick={() => void openFocusNotificationSettings()}
                 type="button"
@@ -309,7 +313,7 @@ export default function AppPermissionControls({
                 {openingNotificationSettings ? 'Opening settings…' : 'Open notification settings'}
               </button>
             </div>
-            <p className="mt-2 text-xs leading-5 text-slate-500">
+            <p className="mt-2 text-xs leading-5 text-[var(--muted)]">
               If you’ve blocked notifications before, enable them in your device or browser
               settings.
             </p>
@@ -318,13 +322,15 @@ export default function AppPermissionControls({
       </fieldset>
 
       {native && (
-        <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-          <legend className="px-1 text-xs font-bold text-slate-600">Start the app watcher</legend>
-          <p className="text-sm leading-5 text-slate-700">
+        <fieldset className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 text-[var(--ink)]">
+          <legend className="px-1 text-xs font-bold text-[var(--muted)]">
+            Start the app watcher
+          </legend>
+          <p className="text-sm leading-5 text-[var(--muted)]">
             Start the watcher after enabling both permissions.
           </p>
           <button
-            className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:hover:bg-slate-300"
+            className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:bg-[var(--permission-disabled-bg)] disabled:text-[var(--permission-disabled-text)] disabled:hover:bg-[var(--permission-disabled-bg)]"
             disabled={!watcherPermissionsGranted || startingWatcher || watcherStatus.running}
             onClick={() => void startAppWatcher()}
             type="button"
@@ -336,20 +342,20 @@ export default function AppPermissionControls({
                 : 'Start app watcher'}
           </button>
           {watcherStatus.running && (
-            <p className="mt-2 text-xs font-bold text-emerald-800" role="status">
+            <p className="mt-2 text-xs font-bold text-[var(--permission-success)]" role="status">
               The app watcher is running.
             </p>
           )}
         </fieldset>
       )}
 
-      <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-        <legend className="px-1 text-xs font-bold text-slate-600">Battery optimization</legend>
-        <p className="text-sm leading-5 text-slate-700">
+      <fieldset className="rounded-2xl border border-[var(--line)] bg-[var(--card)] p-4 text-[var(--ink)]">
+        <legend className="px-1 text-xs font-bold text-[var(--muted)]">Battery optimization</legend>
+        <p className="text-sm leading-5 text-[var(--muted)]">
           Turn off battery optimization to help keep the watcher running.
         </p>
         {watcherStatus.batteryOptimizationExempt ? (
-          <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
+          <p className="mt-3 rounded-xl border border-[var(--permission-success-border)] bg-[var(--permission-success-bg)] px-3 py-2 text-xs font-bold text-[var(--permission-success)]">
             Battery optimization is off.
           </p>
         ) : (
@@ -363,7 +369,7 @@ export default function AppPermissionControls({
             </button>
             {onBatteryOptimizationPreferenceChange && (
               <button
-                className="rounded-xl border border-slate-300 px-4 py-3 text-xs font-extrabold text-slate-600"
+                className="rounded-xl border border-[var(--line)] px-4 py-3 text-xs font-extrabold text-[var(--muted)]"
                 onClick={() => onBatteryOptimizationPreferenceChange(false)}
                 type="button"
               >
@@ -375,7 +381,7 @@ export default function AppPermissionControls({
       </fieldset>
 
       {error && (
-        <p className="text-sm font-semibold text-red-700" role="alert">
+        <p className="text-sm font-semibold text-[var(--permission-error)]" role="alert">
           {error}
         </p>
       )}

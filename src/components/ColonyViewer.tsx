@@ -342,12 +342,14 @@ function ArrowIcon({ direction }: { direction: 'left' | 'right' }) {
 }
 
 export function ColonyViewer({
+  darkMode,
   bonusPenguins,
   removedPenguinNames,
   viewedBonusPenguins,
   onBonusPenguinViewed,
   onClose,
 }: {
+  darkMode: boolean
   bonusPenguins: number
   removedPenguinNames: string[]
   viewedBonusPenguins: number
@@ -524,19 +526,34 @@ export function ColonyViewer({
   }
 
   const sky = skyRef.current
+  const skyBackground = darkMode
+    ? 'linear-gradient(180deg, #111a35 0%, #1c2748 48%, #28395e 100%)'
+    : `linear-gradient(180deg, ${sky.top} 0%, ${sky.middle} 48%, ${sky.bottom} 100%)`
   if (!penguin) {
     return (
       <div
-        className="fixed inset-x-0 bottom-0 z-[120] grid h-[calc(100dvh-var(--app-status-bar-space))] place-items-center bg-gradient-to-b from-[#68b6ec] to-[#e5f4ff] p-6 text-[#163244]"
-        style={{ top: 'var(--app-status-bar-space)' }}
+        className={`fixed inset-x-0 bottom-0 z-[120] grid h-[calc(100dvh-var(--app-status-bar-space))] place-items-center p-6 ${darkMode ? 'text-[#f2efff]' : 'text-[#163244]'}`}
+        style={{ top: 'var(--app-status-bar-space)', background: skyBackground }}
         role="dialog"
         aria-modal="true"
         aria-label="My Colony penguin viewer"
       >
-        <div className="w-full max-w-sm rounded-[28px] bg-white/90 p-7 text-center shadow-xl backdrop-blur-xl">
-          <h1 className="text-2xl font-extrabold text-[#122b3b]">Your colony is empty</h1>
-          <p className="mt-2 text-sm text-[#38586b]">There are no penguins left on your glacier.</p>
-          <button type="button" onClick={onClose} className="mt-6 inline-flex w-full items-center justify-center gap-1 rounded-2xl bg-[#1d6fa3] px-4 py-3 text-sm font-extrabold text-white">
+        <div
+          className={`w-full max-w-sm rounded-[28px] p-7 text-center shadow-xl backdrop-blur-xl ${darkMode ? 'bg-[#171b37]/95' : 'bg-white/90'}`}
+        >
+          <h1
+            className={`text-2xl font-extrabold ${darkMode ? 'text-[#f2efff]' : 'text-[#122b3b]'}`}
+          >
+            Your colony is empty
+          </h1>
+          <p className={`mt-2 text-sm ${darkMode ? 'text-[#aaa9c7]' : 'text-[#38586b]'}`}>
+            There are no penguins left on your glacier.
+          </p>
+          <button
+            type="button"
+            onClick={onClose}
+            className="mt-6 inline-flex w-full items-center justify-center gap-1 rounded-2xl bg-[#1d6fa3] px-4 py-3 text-sm font-extrabold text-white"
+          >
             <ArrowIcon direction="left" /> Exit
           </button>
         </div>
@@ -546,8 +563,8 @@ export function ColonyViewer({
 
   return (
     <div
-      className="fixed inset-x-0 bottom-0 z-[120] grid h-[calc(100dvh-var(--app-status-bar-space))] grid-rows-[minmax(320px,56%)_minmax(0,1fr)] overflow-hidden text-[#163244] min-[520px]:landscape:grid-cols-[1.15fr_1fr] min-[520px]:landscape:grid-rows-1"
-      style={{ top: 'var(--app-status-bar-space)', background: `linear-gradient(180deg, ${sky.top} 0%, ${sky.middle} 48%, ${sky.bottom} 100%)` }}
+      className={`fixed inset-x-0 bottom-0 z-[120] grid h-[calc(100dvh-var(--app-status-bar-space))] grid-rows-[minmax(320px,56%)_minmax(0,1fr)] overflow-hidden min-[520px]:landscape:grid-cols-[1.15fr_1fr] min-[520px]:landscape:grid-rows-1 ${darkMode ? 'text-[#f2efff]' : 'text-[#163244]'}`}
+      style={{ top: 'var(--app-status-bar-space)', background: skyBackground }}
       role="dialog"
       aria-modal="true"
       aria-label="My Colony penguin viewer"
@@ -565,20 +582,22 @@ export function ColonyViewer({
           <button
             type="button"
             onClick={onClose}
-            className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-white/80 px-3 py-1.5 text-xs font-bold text-[#193b50] shadow-sm backdrop-blur-md transition hover:bg-white"
+            className={`pointer-events-auto inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-bold shadow-sm backdrop-blur-md transition ${darkMode ? 'bg-[#20294a]/90 text-[#e4e3ff] hover:bg-[#2b365d]' : 'bg-white/80 text-[#193b50] hover:bg-white'}`}
             aria-label="Exit My Colony"
           >
             <ArrowIcon direction="left" />
             Exit
           </button>
-          <span className="rounded-full bg-white/80 px-3 py-1.5 text-xs font-bold text-[#193b50] tabular-nums shadow-sm backdrop-blur-md">
+          <span
+            className={`rounded-full px-3 py-1.5 text-xs font-bold tabular-nums shadow-sm backdrop-blur-md ${darkMode ? 'bg-[#20294a]/90 text-[#e4e3ff]' : 'bg-white/80 text-[#193b50]'}`}
+          >
             {currentIndex + 1} / {viewerPenguins.length}
           </span>
         </div>
         <button
           type="button"
           onClick={() => selectPenguin(currentIndex - 1)}
-          className="absolute top-1/2 left-3 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full border border-white/85 bg-white/85 text-[#17364a] shadow-[0_6px_18px_rgba(15,45,70,.14)] backdrop-blur-md transition hover:scale-105 hover:bg-white active:scale-95"
+          className={`absolute top-1/2 left-3 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full border shadow-[0_6px_18px_rgba(15,45,70,.14)] backdrop-blur-md transition hover:scale-105 active:scale-95 ${darkMode ? 'border-[#58618a]/80 bg-[#20294a]/90 text-[#e4e3ff] hover:bg-[#2b365d]' : 'border-white/85 bg-white/85 text-[#17364a] hover:bg-white'}`}
           aria-label="Previous penguin"
         >
           <ArrowIcon direction="left" />
@@ -586,26 +605,28 @@ export function ColonyViewer({
         <button
           type="button"
           onClick={() => selectPenguin(currentIndex + 1)}
-          className="absolute top-1/2 right-3 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full border border-white/85 bg-white/85 text-[#17364a] shadow-[0_6px_18px_rgba(15,45,70,.14)] backdrop-blur-md transition hover:scale-105 hover:bg-white active:scale-95"
+          className={`absolute top-1/2 right-3 z-20 grid size-11 -translate-y-1/2 place-items-center rounded-full border shadow-[0_6px_18px_rgba(15,45,70,.14)] backdrop-blur-md transition hover:scale-105 active:scale-95 ${darkMode ? 'border-[#58618a]/80 bg-[#20294a]/90 text-[#e4e3ff] hover:bg-[#2b365d]' : 'border-white/85 bg-white/85 text-[#17364a] hover:bg-white'}`}
           aria-label="Next penguin"
         >
           <ArrowIcon direction="right" />
           {hasUnreadPenguins && (
             <span
-              className="absolute -top-1 -right-1 grid size-5 place-items-center rounded-full border-2 border-white bg-[#e84d4d] text-[11px] leading-none font-black text-white shadow-sm"
+              className={`absolute -top-1 -right-1 grid size-5 place-items-center rounded-full border-2 bg-[#e84d4d] text-[11px] leading-none font-black text-white shadow-sm ${darkMode ? 'border-[#20294a]' : 'border-white'}`}
               aria-label="New penguin ahead"
             >
               !
             </span>
           )}
         </button>
-        <div className={`pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full bg-white/70 px-3 py-1 text-[11px] font-semibold whitespace-nowrap text-[#214b63] backdrop-blur-md transition-opacity duration-300 ${hasSpun ? 'opacity-0' : 'opacity-100'}`}>
+        <div
+          className={`pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full px-3 py-1 text-[11px] font-semibold whitespace-nowrap backdrop-blur-md transition-opacity duration-300 ${darkMode ? 'bg-[#20294a]/80 text-[#c5c7e6]' : 'bg-white/70 text-[#214b63]'} ${hasSpun ? 'opacity-0' : 'opacity-100'}`}
+        >
           Drag to spin · Swipe to switch
         </div>
       </section>
 
       <section
-        className="relative z-10 flex min-h-0 flex-col justify-between gap-4 overflow-y-auto rounded-t-[28px] bg-white/92 px-5 py-5 shadow-[0_-10px_30px_rgba(18,56,82,.12)] backdrop-blur-xl min-[520px]:landscape:rounded-t-none min-[520px]:landscape:rounded-l-[28px] min-[520px]:landscape:px-7 min-[520px]:landscape:py-7 min-[520px]:landscape:shadow-[-10px_0_30px_rgba(18,56,82,.12)]"
+        className={`relative z-10 flex min-h-0 flex-col justify-between gap-4 overflow-y-auto rounded-t-[28px] px-5 py-5 shadow-[0_-10px_30px_rgba(18,56,82,.12)] backdrop-blur-xl min-[520px]:landscape:rounded-t-none min-[520px]:landscape:rounded-l-[28px] min-[520px]:landscape:px-7 min-[520px]:landscape:py-7 min-[520px]:landscape:shadow-[-10px_0_30px_rgba(18,56,82,.12)] ${darkMode ? 'bg-[#171b37]/95' : 'bg-white/92'}`}
         aria-label="Penguin Details"
         onPointerDown={(event) => {
           panelPointerXRef.current = event.clientX
@@ -618,26 +639,49 @@ export function ColonyViewer({
         <div className="flex flex-col gap-4">
           <div className="flex items-start justify-between gap-3">
             <div className="flex min-w-0 flex-col gap-1">
-              <span className="text-xs font-bold tracking-wider text-[#1d6289] uppercase">{penguin.role}</span>
-              <h1 className="text-[28px] leading-tight font-extrabold tracking-[-.03em] text-[#122b3b]">{penguin.name}</h1>
+              <span
+                className={`text-xs font-bold tracking-wider uppercase ${darkMode ? 'text-[#a89dff]' : 'text-[#1d6289]'}`}
+              >
+                {penguin.role}
+              </span>
+              <h1
+                className={`text-[28px] leading-tight font-extrabold tracking-[-.03em] ${darkMode ? 'text-[#f2efff]' : 'text-[#122b3b]'}`}
+              >
+                {penguin.name}
+              </h1>
             </div>
-            <span className="shrink-0 rounded-full bg-[#e6f3fb] px-3 py-1 text-xs font-bold whitespace-nowrap text-[#1a628a]">
+            <span
+              className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold whitespace-nowrap ${darkMode ? 'bg-[#29264c] text-[#c5bcff]' : 'bg-[#e6f3fb] text-[#1a628a]'}`}
+            >
               {penguin.buildLabel}
             </span>
           </div>
-          <p className="text-sm leading-relaxed text-[#38586b]">{penguin.bio}</p>
+          <p
+            className={`text-sm leading-relaxed ${darkMode ? 'text-[#c2c1dc]' : 'text-[#38586b]'}`}
+          >
+            {penguin.bio}
+          </p>
           <div className="flex flex-col gap-2">
-            <span className="text-[11px] font-bold tracking-wider text-[#466475] uppercase">Characteristics</span>
+            <span
+              className={`text-[11px] font-bold tracking-wider uppercase ${darkMode ? 'text-[#aaa9c7]' : 'text-[#466475]'}`}
+            >
+              Characteristics
+            </span>
             <div className="flex flex-wrap gap-2">
               {penguin.traits.map((trait) => (
-                <span key={trait} className="rounded-full border border-[#d6eaf7] bg-[#f0f7fc] px-3 py-1 text-xs font-semibold text-[#1f4961]">
+                <span
+                  key={trait}
+                  className={`rounded-full border px-3 py-1 text-xs font-semibold ${darkMode ? 'border-[#383c64] bg-[#25294d] text-[#d5d3f0]' : 'border-[#d6eaf7] bg-[#f0f7fc] text-[#1f4961]'}`}
+                >
                   {trait}
                 </span>
               ))}
             </div>
           </div>
         </div>
-        <div className="flex items-center justify-center gap-3 border-t border-[#d8e8f2] pt-3">
+        <div
+          className={`flex items-center justify-center gap-3 border-t pt-3 ${darkMode ? 'border-[#383c64]' : 'border-[#d8e8f2]'}`}
+        >
           <div className="flex items-center gap-1.5" role="tablist" aria-label="Select penguin">
             {viewerPenguins.map((entry, index) => (
               <button
@@ -647,7 +691,7 @@ export function ColonyViewer({
                 aria-selected={index === currentIndex}
                 aria-label={`View ${entry.name}`}
                 onClick={() => selectPenguin(index)}
-                className={`h-2 rounded-full transition-all ${index === currentIndex ? 'w-6 bg-[#1d6fa3]' : 'w-2 bg-[#c5dceb] hover:bg-[#9bc3dd]'}`}
+                className={`h-2 rounded-full transition-all ${index === currentIndex ? `w-6 ${darkMode ? 'bg-[#a89dff]' : 'bg-[#1d6fa3]'}` : `w-2 ${darkMode ? 'bg-[#555a83] hover:bg-[#7379a8]' : 'bg-[#c5dceb] hover:bg-[#9bc3dd]'}`}`}
               />
             ))}
           </div>

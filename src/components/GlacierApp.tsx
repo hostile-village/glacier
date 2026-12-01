@@ -1288,7 +1288,7 @@ function FocusPage({
               >
                 ‹
               </button>
-              <span className="focus-duration-value">{sessionLengthMinutes}</span>
+              <span className="focus-duration-value">{sessionLengthMinutes} min</span>
               <button
                 aria-label="Increase focus duration"
                 disabled={sessionLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
@@ -3302,6 +3302,7 @@ export default function App({
     return (
       <main className={darkMode ? 'dark-mode' : ''}>
         <ColonyViewer
+          darkMode={darkMode}
           bonusPenguins={stolenPenguins}
           removedPenguinNames={removedPenguinNames}
           viewedBonusPenguins={viewedStolenPenguins}

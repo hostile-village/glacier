@@ -14,6 +14,12 @@
   --ice: #eef8fc;
   --line: #d6edf5;
   --card: rgba(255, 255, 255, 0.95);
+  --permission-success-bg: #ecfdf5;
+  --permission-success-border: #a7f3d0;
+  --permission-success: #065f46;
+  --permission-disabled-bg: #cbd5e1;
+  --permission-disabled-text: #64748b;
+  --permission-error: #b91c1c;
   --scene-sky-top: #bfe6ff;
   --scene-sky-middle: #e6f6ff;
   --scene-horizon: #ffffff;
@@ -39,7 +45,6 @@
 #root {
   box-sizing: border-box;
   min-height: 100dvh;
-  padding-top: var(--app-status-bar-space);
 }
 
 /* Fixed screens and dialogs also stay below the phone's system status area. */
@@ -1766,8 +1771,8 @@ body.glacier-maximized .bottom-nav {
 .focus-duration-control {
   display: flex;
   align-items: center;
-  gap: 2px;
-  padding: 4px;
+  gap: 4px;
+  padding: 5px;
   border: 1px solid rgba(30, 105, 125, 0.16);
   border-radius: 999px;
   background: var(--card);
@@ -1775,14 +1780,14 @@ body.glacier-maximized .bottom-nav {
 }
 .focus-duration-control button {
   display: grid;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   place-items: center;
   border: 0;
   border-radius: 50%;
   color: var(--muted);
   background: var(--ice);
-  font-size: 19px;
+  font-size: 21px;
   font-weight: 700;
 }
 .focus-duration-control button:disabled {
@@ -1790,10 +1795,10 @@ body.glacier-maximized .bottom-nav {
   cursor: not-allowed;
 }
 .focus-duration-value {
-  min-width: 28px;
+  min-width: 42px;
   color: var(--ink);
   font:
-    800 13px 'Manrope',
+    800 14px 'Manrope',
     sans-serif;
   text-align: center;
 }
@@ -2454,6 +2459,12 @@ body.glacier-maximized .bottom-nav {
   --ice: #25294d;
   --line: #383c64;
   --card: rgba(23, 27, 55, 0.94);
+  --permission-success-bg: #173a3a;
+  --permission-success-border: #27645e;
+  --permission-success: #a7f3d0;
+  --permission-disabled-bg: #383c64;
+  --permission-disabled-text: #aaa9c7;
+  --permission-error: #fca5a5;
   color: var(--ink);
   background:
     radial-gradient(circle at 10% 4%, rgba(104, 81, 190, 0.22), transparent 28%),
