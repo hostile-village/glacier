@@ -344,6 +344,80 @@ function makePenguin(index: number) {
   return { root, body, leftFoot, rightFoot, leftWing, rightWing }
 }
 
+function makePredatorBird() {
+  const root = new THREE.Group()
+  const bodyMaterial = new THREE.MeshStandardMaterial({
+    color: 0x5c4738,
+    roughness: 0.68,
+    flatShading: true,
+  })
+  const darkMaterial = new THREE.MeshStandardMaterial({
+    color: 0x2f251e,
+    roughness: 0.72,
+    flatShading: true,
+  })
+  const bellyMaterial = new THREE.MeshStandardMaterial({
+    color: 0xd9cbb8,
+    roughness: 0.75,
+    flatShading: true,
+  })
+  const orangeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xe89b1e,
+    roughness: 0.45,
+    flatShading: true,
+  })
+
+  const body = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.96, 6), bodyMaterial)
+  body.rotation.x = Math.PI * 0.5
+  body.scale.set(1, 1, 0.78)
+  body.castShadow = true
+  root.add(body)
+
+  const chest = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22, 0), bellyMaterial)
+  chest.position.set(0, -0.05, 0.14)
+  chest.scale.set(0.95, 0.85, 1.25)
+  root.add(chest)
+
+  const head = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18, 0), bodyMaterial)
+  head.position.set(0, 0.1, 0.48)
+  root.add(head)
+
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.25, 4), orangeMaterial)
+  beak.rotation.x = Math.PI * 0.58
+  beak.position.set(0, 0.06, 0.7)
+  root.add(beak)
+
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.3, 0.44, 4), darkMaterial)
+  tail.rotation.x = Math.PI * 0.5
+  tail.scale.set(1.25, 1, 0.25)
+  tail.position.set(0, 0.04, -0.58)
+  root.add(tail)
+
+  const makeWing = (side: -1 | 1) => {
+    const pivot = new THREE.Group()
+    pivot.position.set(side * 0.18, 0.08, 0.08)
+    const innerWing = new THREE.Mesh(
+      new THREE.BoxGeometry(0.64, 0.05, 0.35),
+      bodyMaterial,
+    )
+    innerWing.position.set(side * 0.32, 0, -0.04)
+    const outerWing = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.62, 4), darkMaterial)
+    outerWing.rotation.z = -side * Math.PI * 0.5
+    outerWing.scale.set(0.35, 1, 1.1)
+    outerWing.position.set(side * 0.88, 0, -0.1)
+    pivot.add(innerWing, outerWing)
+    return pivot
+  }
+
+  const leftWing = makeWing(-1)
+  const rightWing = makeWing(1)
+  root.add(leftWing, rightWing)
+  root.scale.setScalar(1.15)
+  root.visible = false
+
+  return { root, leftWing, rightWing }
+}
+
 const LIGHT_GLACIER_THEME: SkyTheme = {
   label: 'Day · Glacial White',
   top: '#dff3ff',
@@ -356,12 +430,66 @@ const LIGHT_GLACIER_THEME: SkyTheme = {
   sun: [4, 12, 5],
 }
 
-export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) {
+export function ThreeGlacierScene({
+  darkMode = false,
+  friendName,
+  fullScreen = false,
+  onExit,
+  onYoinkSuccess,
+  bonusPenguins = 0,
+}: {
+  darkMode?: boolean
+  friendName?: string
+  fullScreen?: boolean
+  onExit?: () => void
+  onYoinkSuccess?: () => void
+  bonusPenguins?: number
+}) {
   const mountRef = useRef<HTMLDivElement>(null)
+  const fogOverlayRef = useRef<HTMLDivElement>(null)
+  const yoinkRequestRef = useRef(0)
+  const yoinkDeadlineRef = useRef<number | null>(null)
   const [isMaximized, setIsMaximized] = useState(false)
   const [dragHintHidden, setDragHintHidden] = useState(false)
+  const [yoinkInProgress, setYoinkInProgress] = useState(false)
+  const [yoinkSucceeded, setYoinkSucceeded] = useState(false)
+  const [secondsRemaining, setSecondsRemaining] = useState(10)
+  const [yoinkFailed, setYoinkFailed] = useState(false)
+  const [visitPhase, setVisitPhase] = useState<'home' | 'flying' | 'friend'>(
+    friendName ? 'flying' : 'home',
+  )
   const darkTheme = useRef(getSkyTheme()).current
   const theme = darkMode ? darkTheme : LIGHT_GLACIER_THEME
+
+  useEffect(() => {
+    if (
+      !friendName ||
+      visitPhase !== 'friend' ||
+      yoinkInProgress ||
+      yoinkSucceeded ||
+      yoinkFailed
+    ) {
+      return
+    }
+
+    if (yoinkDeadlineRef.current === null) {
+      yoinkDeadlineRef.current = Date.now() + 10_000
+      setSecondsRemaining(10)
+    }
+
+    const timer = window.setInterval(() => {
+      const deadline = yoinkDeadlineRef.current
+      if (deadline === null) return
+      const remaining = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+      setSecondsRemaining(remaining)
+      if (remaining === 0) {
+        window.clearInterval(timer)
+        setYoinkFailed(true)
+      }
+    }, 250)
+
+    return () => window.clearInterval(timer)
+  }, [friendName, visitPhase, yoinkFailed, yoinkInProgress, yoinkSucceeded])
 
   useEffect(() => {
     const root = document.documentElement
@@ -390,7 +518,8 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     if (!mount) return
 
     const scene = new THREE.Scene()
-    scene.fog = new THREE.FogExp2(theme.fog, 0.023)
+    const sceneFog = new THREE.FogExp2(theme.fog, 0.023)
+    scene.fog = sceneFog
     const camera = new THREE.PerspectiveCamera(38, 1, 0.1, 120)
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
@@ -451,6 +580,8 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
     const glacier = new THREE.Group()
     world.add(glacier)
     scene.add(world)
+    const bird = makePredatorBird()
+    world.add(bird.root)
 
     const snow = new THREE.MeshStandardMaterial({ color: 0xf4faff, roughness: 0.72, flatShading: true })
     const ice = new THREE.MeshStandardMaterial({ color: 0x9ee5f8, roughness: 0.45, flatShading: true })
@@ -476,7 +607,25 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       glacier.add(peak)
     }
 
+    const friendMarker = new THREE.Group()
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.035, 0.04, 0.78, 5),
+      new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.8, flatShading: true }),
+    )
+    post.position.y = 0.36
+    const flag = new THREE.Mesh(
+      new THREE.ConeGeometry(0.18, 0.38, 4),
+      new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.6, flatShading: true }),
+    )
+    flag.rotation.z = -Math.PI * 0.5
+    flag.position.set(0.18, 0.62, 0)
+    friendMarker.position.set(-1.35, 0, -0.95)
+    friendMarker.add(post, flag)
+    friendMarker.visible = false
+    glacier.add(friendMarker)
+
     const agents: PenguinAgent[] = []
+    let yoinkTarget: PenguinAgent | null = null
     let glacierScale = 1
     let targetScale = 1
     const walkRadius = () => (2.05 * glacierScale)
@@ -486,8 +635,8 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       const distance = Math.sqrt(Math.random()) * walkRadius()
       agent.target.set(Math.cos(angle) * distance, Math.sin(angle) * distance)
     }
-    const spawn = () => {
-      const rig = makePenguin(agents.length)
+    const spawn = (presetIndex = agents.length) => {
+      const rig = makePenguin(presetIndex)
       const angle = Math.random() * Math.PI * 2
       const distance = 0.4 + Math.random() * 1.25
       rig.root.position.set(
@@ -501,7 +650,44 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       agents.push(agent)
       targetScale = 1 + Math.max(0, agents.length - 5) * 0.1
     }
-    for (let index = 0; index < 5; index += 1) spawn()
+    for (let index = 0; index < 5 + bonusPenguins; index += 1) spawn()
+
+    let friendLoaded = false
+    let showingFriendGlacier = false
+    const loadFriendGlacier = () => {
+      if (friendLoaded) return
+      friendLoaded = true
+      showingFriendGlacier = true
+      while (agents.length) {
+        const homeAgent = agents.pop()
+        if (homeAgent) homeAgent.root.visible = false
+      }
+      friendMarker.visible = true
+      for (let index = 0; index < 8; index += 1) spawn(5 + index)
+      yoinkTarget = agents[Math.floor(Math.random() * agents.length)]
+      targetScale = 1
+    }
+    const reducedMotion =
+      friendName && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const visitStartedAt = performance.now()
+    let visitElapsed = 0
+    let friendPhaseAnnounced = false
+    if (friendName) {
+      setVisitPhase(reducedMotion ? 'friend' : 'flying')
+      if (reducedMotion) loadFriendGlacier()
+      else {
+        glacier.visible = false
+        water.visible = false
+        agents.forEach((agent) => {
+          agent.root.visible = false
+        })
+        bird.root.position.set(0, 0.65, 0)
+        bird.root.visible = true
+        if (fogOverlayRef.current) fogOverlayRef.current.style.opacity = '0.55'
+      }
+    } else {
+      setVisitPhase('home')
+    }
 
     let yaw = 0.45
     let pitch = 0.46
@@ -550,6 +736,14 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
 
     let frame = 0
     let lastTime = performance.now()
+    let handledYoinkRequest = yoinkRequestRef.current
+    let sweepStartedAt: number | null = null
+    let sweepTargetPosition: THREE.Vector3 | null = null
+    let sweepApproachAngle = 0
+    let sweepExitAngle = 0
+    let targetCarried = false
+    let fogReturnStartedAt: number | null = null
+    let returnAnnounced = false
     const animate = (now: number) => {
       const delta = Math.min((now - lastTime) / 1000, 0.05)
       lastTime = now
@@ -565,11 +759,126 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       world.position.y = Math.sin(now * 0.0014) * 0.03
       yaw += (targetYaw - yaw) * Math.min(1, delta * 10)
       pitch += (targetPitch - pitch) * Math.min(1, delta * 10)
-      const distance = 7.4 * (0.65 + 0.35 * glacierScale)
+      const distance = showingFriendGlacier ? 9.25 : 7.4 * (0.65 + 0.35 * glacierScale)
       camera.position.set(Math.sin(yaw) * Math.cos(pitch) * distance, Math.sin(pitch) * distance + 0.35, Math.cos(yaw) * Math.cos(pitch) * distance)
       camera.lookAt(0, -0.05, 0)
 
+      if (friendName && !reducedMotion && !friendPhaseAnnounced) {
+        visitElapsed = (now - visitStartedAt) / 1000
+        const flap = Math.sin(now * 0.024) * 0.58
+        bird.leftWing.rotation.z = flap
+        bird.rightWing.rotation.z = -flap
+
+        if (visitElapsed < 1.4) {
+          const progress = visitElapsed / 1.4
+          const eased =
+            progress < 0.5
+              ? 2 * progress * progress
+              : 1 - Math.pow(-2 * progress + 2, 2) / 2
+          const destination = camera.position.clone().multiplyScalar(0.84)
+          bird.root.position.lerpVectors(new THREE.Vector3(0, 0.65, 0), destination, eased)
+          bird.root.lookAt(camera.position)
+          const fogAmount = Math.max(0, (eased - 0.35) / 0.65)
+          if (fogOverlayRef.current) {
+            fogOverlayRef.current.style.opacity = String(Math.min(1, fogAmount))
+          }
+          sceneFog.density = 0.023 + fogAmount * 0.24
+        } else if (visitElapsed < 2.1) {
+          loadFriendGlacier()
+          glacier.visible = true
+          water.visible = true
+          bird.root.visible = false
+          const progress = (visitElapsed - 1.4) / 0.7
+          const clearAmount = 1 - progress * progress * (3 - 2 * progress)
+          if (fogOverlayRef.current) {
+            fogOverlayRef.current.style.opacity = String(clearAmount)
+          }
+          sceneFog.density = 0.023 + clearAmount * 0.24
+        } else {
+          friendPhaseAnnounced = true
+          sceneFog.density = 0.023
+          if (fogOverlayRef.current) fogOverlayRef.current.style.opacity = '0'
+          setVisitPhase('friend')
+        }
+      }
+
+      if (yoinkRequestRef.current !== handledYoinkRequest) {
+        handledYoinkRequest = yoinkRequestRef.current
+        sweepStartedAt = now
+        sweepTargetPosition = yoinkTarget?.root.position.clone() ?? new THREE.Vector3()
+        sweepApproachAngle = Math.random() * Math.PI * 2
+        sweepExitAngle =
+          sweepApproachAngle + Math.PI + (Math.random() - 0.5) * Math.PI * 0.45
+        targetCarried = false
+        bird.root.visible = true
+      }
+
+      if (sweepStartedAt !== null && sweepTargetPosition) {
+        const progress = Math.min(1, (now - sweepStartedAt) / 3200)
+        const approachDirection = new THREE.Vector3(
+          Math.cos(sweepApproachAngle),
+          0,
+          Math.sin(sweepApproachAngle),
+        )
+        const exitDirection = new THREE.Vector3(
+          Math.cos(sweepExitAngle),
+          0,
+          Math.sin(sweepExitAngle),
+        )
+        const approachStart = sweepTargetPosition
+          .clone()
+          .addScaledVector(approachDirection, 5)
+          .add(new THREE.Vector3(0, 4.8, 0))
+        const pickupPoint = sweepTargetPosition.clone().add(new THREE.Vector3(0, 0.72, 0.08))
+        const exitPoint = sweepTargetPosition
+          .clone()
+          .addScaledVector(exitDirection, 5.6)
+          .add(new THREE.Vector3(0, 5.5, 0))
+
+        if (progress < 0.48) {
+          const approachProgress = progress / 0.48
+          const eased = approachProgress * approachProgress * (3 - 2 * approachProgress)
+          bird.root.position.lerpVectors(approachStart, pickupPoint, eased)
+        } else {
+          if (!targetCarried && yoinkTarget) {
+            targetCarried = true
+            world.remove(yoinkTarget.root)
+            bird.root.add(yoinkTarget.root)
+            yoinkTarget.root.position.set(0, -0.66, 0.04)
+            yoinkTarget.root.rotation.set(0, 0, 0)
+          }
+          const exitProgress = (progress - 0.48) / 0.52
+          const eased = exitProgress * exitProgress * (3 - 2 * exitProgress)
+          bird.root.position.lerpVectors(pickupPoint, exitPoint, eased)
+        }
+        bird.root.lookAt(progress < 0.44 ? pickupPoint : exitPoint)
+        if (targetCarried && yoinkTarget) {
+          yoinkTarget.root.quaternion.copy(bird.root.quaternion).invert()
+        }
+        const flap = Math.sin(now * 0.028) * 0.68
+        bird.leftWing.rotation.z = flap
+        bird.rightWing.rotation.z = -flap
+        if (progress === 1) {
+          sweepStartedAt = null
+          bird.root.visible = false
+          fogReturnStartedAt = now
+        }
+      }
+
+      if (fogReturnStartedAt !== null) {
+        const fogProgress = Math.min(1, (now - fogReturnStartedAt) / 850)
+        const eased = fogProgress * fogProgress * (3 - 2 * fogProgress)
+        if (fogOverlayRef.current) fogOverlayRef.current.style.opacity = String(eased)
+        sceneFog.density = 0.023 + eased * 0.24
+        if (fogProgress === 1 && !returnAnnounced) {
+          returnAnnounced = true
+          setYoinkSucceeded(true)
+          onYoinkSuccess?.()
+        }
+      }
+
       for (const agent of agents) {
+        if (targetCarried && agent === yoinkTarget) continue
         agent.root.position.y = snowSurfaceHeight()
         if (agent.wait > 0) {
           agent.wait -= delta
@@ -616,10 +925,10 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       renderer.dispose()
       renderer.domElement.remove()
     }
-  }, [theme])
+  }, [bonusPenguins, friendName, onYoinkSuccess, theme])
 
   useEffect(() => {
-    if (!isMaximized) return
+    if (!isMaximized && !fullScreen) return
 
     const previousHtmlOverflow = document.documentElement.style.overflow
     const previousBodyOverflow = document.body.style.overflow
@@ -633,62 +942,151 @@ export function ThreeGlacierScene({ darkMode = false }: { darkMode?: boolean }) 
       document.body.style.overflow = previousBodyOverflow
       document.body.classList.remove('glacier-maximized')
     }
-  }, [isMaximized])
+  }, [fullScreen, isMaximized])
 
   const toggleMaximize = () => {
     setIsMaximized((current) => !current)
   }
 
+  const startYoink = () => {
+    yoinkRequestRef.current += 1
+    setYoinkInProgress(true)
+  }
+
   return (
     <div
       ref={mountRef}
-      className="penguin-animation-area isolate cursor-grab overflow-hidden active:cursor-grabbing"
+      className={`penguin-animation-area isolate cursor-grab overflow-hidden active:cursor-grabbing ${
+        fullScreen ? 'friend-glacier-scene' : ''
+      }`}
       style={{
-        ...(isMaximized
+        ...(isMaximized || fullScreen
           ? {
               position: 'fixed',
-              inset: 0,
+              top: 'var(--app-status-bar-space)',
+              right: 0,
+              bottom: 0,
+              left: 0,
               width: '100vw',
-              height: '100dvh',
-              minHeight: '100dvh',
+              height: 'calc(100dvh - var(--app-status-bar-space))',
+              minHeight: 'calc(100dvh - var(--app-status-bar-space))',
               zIndex: 9999,
               borderRadius: 0,
             }
           : {}),
       }}
-      aria-label="Interactive 3D glacier with wandering penguins. Drag to rotate."
+      aria-label={
+        friendName
+          ? 'Interactive friend glacier with wandering penguins. Drag to rotate.'
+          : `Interactive 3D glacier with ${5 + bonusPenguins} wandering penguins. Drag to rotate.`
+      }
       role="application"
     >
-      <div className="pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center justify-center">
-        <span
-          className={`rounded-full bg-white/75 px-2.5 py-1 text-[10px] font-bold text-[#1e3f54] shadow-sm backdrop-blur-md transition-opacity duration-300 ${dragHintHidden ? 'opacity-0' : ''}`}
-        >
-          Drag to rotate
-        </span>
-      </div>
-      <button
-        type="button"
-        className="absolute right-3 bottom-3 z-10 grid size-[34px] place-items-center rounded-[10px] border border-white/85 bg-white/80 text-[#1c3b4d] shadow-[0_3px_12px_rgba(15,45,70,.14)] backdrop-blur-md transition hover:bg-white/95 active:scale-90"
-        aria-label={isMaximized ? 'Restore view' : 'Maximize view'}
-        title={isMaximized ? 'Restore view' : 'Maximize view'}
-        onClick={toggleMaximize}
+      <div
+        ref={fogOverlayRef}
+        className="pointer-events-none absolute inset-0 z-[8] bg-[radial-gradient(circle_at_50%_50%,rgba(235,246,255,.96)_0%,rgba(214,234,248,.99)_70%,rgba(198,224,244,1)_100%)] opacity-0 backdrop-blur-md transition-opacity duration-300"
+      />
+      <div
+        className={`pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center gap-2 transition-opacity duration-200 ${
+          friendName ? 'justify-end' : 'justify-between'
+        } ${
+          visitPhase === 'flying' ? 'opacity-0' : 'opacity-100'
+        }`}
       >
-        {isMaximized ? (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polyline points="4 14 10 14 10 20" />
-            <polyline points="20 10 14 10 14 4" />
-            <line x1="14" y1="10" x2="21" y2="3" />
-            <line x1="3" y1="21" x2="10" y2="14" />
-          </svg>
-        ) : (
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            <polyline points="15 3 21 3 21 9" />
-            <polyline points="9 21 3 21 3 15" />
-            <line x1="21" y1="3" x2="14" y2="10" />
-            <line x1="3" y1="21" x2="10" y2="14" />
-          </svg>
+        <span
+          className={`rounded-full px-3 py-1 text-[10px] font-bold shadow-sm backdrop-blur-md transition-colors ${
+            visitPhase === 'friend'
+              ? 'bg-[#ffecd6]/90 text-[#7c3a12]'
+              : 'bg-white/75 text-[#1e3f54]'
+          }`}
+        >
+          {visitPhase === 'friend' && friendName
+            ? `${friendName}’s Glacier`
+            : visitPhase === 'flying'
+              ? 'Flying to glacier…'
+              : 'My Glacier'}
+        </span>
+        {!friendName && (
+          <span
+            className={`rounded-full bg-white/75 px-2.5 py-1 text-[10px] font-bold text-[#1e3f54] shadow-sm backdrop-blur-md transition-opacity duration-300 ${dragHintHidden ? 'opacity-0' : ''}`}
+          >
+            Drag to rotate
+          </span>
         )}
-      </button>
+      </div>
+      {visitPhase === 'friend' && !yoinkFailed && !yoinkInProgress && !yoinkSucceeded && (
+        <div
+          aria-label={`${secondsRemaining} seconds remaining`}
+          aria-live="polite"
+          className="pointer-events-none absolute top-3 left-3 z-20 rounded-full border border-white/80 bg-white/90 px-3 py-1.5 font-[Manrope] text-xs font-extrabold tabular-nums text-[#173f53] shadow-sm backdrop-blur-sm"
+        >
+          00:{String(secondsRemaining).padStart(2, '0')}
+        </div>
+      )}
+      {visitPhase === 'friend' && !yoinkInProgress && !yoinkFailed && !yoinkSucceeded && (
+        <button
+          className="absolute bottom-8 left-1/2 z-10 min-w-36 -translate-x-1/2 rounded-2xl bg-[#173f53] px-8 py-3.5 text-center font-[Manrope] text-sm font-extrabold tracking-[.16em] text-white shadow-[0_10px_28px_rgba(15,45,70,.28)] transition hover:-translate-y-0.5 hover:bg-[#0e536d] active:translate-y-0"
+          onClick={startYoink}
+          type="button"
+        >
+          YOINK
+        </button>
+      )}
+      {yoinkFailed && (
+        <div className="fixed inset-0 z-30 grid place-items-center bg-[#102d3b]/35 p-5 backdrop-blur-sm">
+          <section
+            aria-labelledby="yoink-failed-title"
+            aria-modal="true"
+            className="w-full max-w-sm rounded-[28px] border border-white/80 bg-white p-7 text-center shadow-[0_24px_70px_rgba(15,45,70,.28)]"
+            role="dialog"
+          >
+            <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-[#fff0e5] text-xl text-[#b84d30]">
+              ×
+            </span>
+            <h2
+              className="mt-5 font-[Manrope] text-2xl font-extrabold tracking-[-.035em] text-[#173f53]"
+              id="yoink-failed-title"
+            >
+              Failed to Yoink
+            </h2>
+            <p className="mt-2 text-sm text-[#66818e]">
+              The colony got away before the timer ended.
+            </p>
+            <button
+              className="mt-6 w-full rounded-2xl bg-[#173f53] px-5 py-3.5 font-[Manrope] text-sm font-extrabold text-white transition hover:bg-[#0e536d]"
+              onClick={onExit}
+              type="button"
+            >
+              Continue
+            </button>
+          </section>
+        </div>
+      )}
+      {!fullScreen && (
+        <button
+          type="button"
+          className="absolute right-3 bottom-3 z-10 grid size-[34px] place-items-center rounded-[10px] border border-white/85 bg-white/80 text-[#1c3b4d] shadow-[0_3px_12px_rgba(15,45,70,.14)] backdrop-blur-md transition hover:bg-white/95 active:scale-90"
+          aria-label={isMaximized ? 'Restore view' : 'Maximize view'}
+          title={isMaximized ? 'Restore view' : 'Maximize view'}
+          onClick={toggleMaximize}
+        >
+          {isMaximized ? (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="4 14 10 14 10 20" />
+              <polyline points="20 10 14 10 14 4" />
+              <line x1="14" y1="10" x2="21" y2="3" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          ) : (
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="15 3 21 3 21 9" />
+              <polyline points="9 21 3 21 3 15" />
+              <line x1="21" y1="3" x2="14" y2="10" />
+              <line x1="3" y1="21" x2="10" y2="14" />
+            </svg>
+          )}
+        </button>
+      )}
     </div>
   )
 }

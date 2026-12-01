@@ -30,6 +30,7 @@
   background: #ffffff;
   font-family: 'DM Sans', sans-serif;
   font-synthesis: none;
+  --app-status-bar-space: max(28px, env(safe-area-inset-top));
   --ink: #133b4d;
   --muted: #5e7c8a;
   --blue: #38b6d8;
@@ -59,6 +60,17 @@
   }
 }
 
+#root {
+  box-sizing: border-box;
+  min-height: 100dvh;
+  padding-top: var(--app-status-bar-space);
+}
+
+/* Fixed screens and dialogs also stay below the phone's system status area. */
+body .fixed.inset-0 {
+  top: var(--app-status-bar-space);
+}
+
 * {
   scrollbar-width: none;
 }
@@ -69,9 +81,9 @@
 
 .app-shell {
   width: 100%;
-  min-height: 100vh;
-  min-height: 100svh;
-  min-height: 100dvh;
+  min-height: calc(100vh - var(--app-status-bar-space));
+  min-height: calc(100svh - var(--app-status-bar-space));
+  min-height: calc(100dvh - var(--app-status-bar-space));
   position: relative;
   overflow: hidden;
   padding: max(32px, calc(env(safe-area-inset-top) + 24px)) max(24px, env(safe-area-inset-right))
@@ -270,6 +282,13 @@
       color-mix(in srgb, var(--scene-water) 65%, transparent) 88%,
       var(--scene-water) 100%
     );
+}
+.friend-glacier-scene::after {
+  background:
+    radial-gradient(circle at top left, color-mix(in srgb, var(--scene-water) 40%, transparent) 0, transparent 13%),
+    radial-gradient(circle at top right, color-mix(in srgb, var(--scene-water) 40%, transparent) 0, transparent 13%),
+    radial-gradient(circle at bottom left, color-mix(in srgb, var(--scene-water) 34%, transparent) 0, transparent 13%),
+    radial-gradient(circle at bottom right, color-mix(in srgb, var(--scene-water) 34%, transparent) 0, transparent 13%);
 }
 .penguin-ice-shadow {
   position: absolute;

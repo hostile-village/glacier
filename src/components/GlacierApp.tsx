@@ -22,7 +22,7 @@ import {
   saveLocalUserState,
   type FocusTask,
 } from '@/lib/local-profile'
-import type { SocialData, SocialUser } from '@/lib/social-types'
+import type { FriendView, SocialData, SocialUser } from '@/lib/social-types'
 
 type IconName =
   | 'home'
@@ -452,6 +452,206 @@ function TaskChecklist({
         })}
       </div>
     </div>
+  )
+}
+
+const friendAvatarClasses: Record<string, string> = {
+  violet: 'from-violet-400 to-indigo-600',
+  blue: 'from-cyan-400 to-blue-600',
+  coral: 'from-orange-300 to-rose-500',
+  green: 'from-emerald-300 to-teal-600',
+  gold: 'from-amber-300 to-orange-500',
+}
+
+function YoinkFriendPage({
+  darkMode,
+  friends,
+  onBack,
+  onYoinkSuccess,
+}: {
+  darkMode: boolean
+  friends: FriendView[]
+  onBack: () => void
+  onYoinkSuccess: () => void
+}) {
+  const [step, setStep] = useState<'friends' | 'glacier'>('friends')
+  const [selectedFriendId, setSelectedFriendId] = useState<string | null>(null)
+  const selectedFriend = friends.find((friend) => friend.id === selectedFriendId)
+
+  if (step === 'glacier' && selectedFriend) {
+    return (
+      <ThreeGlacierScene
+        darkMode={darkMode}
+        friendName={selectedFriend.name}
+        fullScreen
+        onExit={() => setStep('friends')}
+        onYoinkSuccess={onYoinkSuccess}
+      />
+    )
+  }
+
+  return (
+    <section className="grid gap-5 pb-28 pt-5">
+      <header className="flex flex-wrap items-end justify-between gap-5">
+        <div>
+          <button
+            className="mb-5 inline-flex items-center gap-2 rounded-xl border border-[var(--line)] bg-[var(--card)] px-3 py-2 text-xs font-extrabold text-[var(--blue-dark)] transition hover:-translate-y-0.5"
+            onClick={() => {
+              if (step === 'glacier') {
+                setStep('friends')
+              } else {
+                onBack()
+              }
+            }}
+            type="button"
+          >
+            <span className="rotate-180">
+              <Icon name="chevron" size={14} />
+            </span>
+            {step === 'glacier' ? 'Back to friends' : 'Back home'}
+          </button>
+          <span className="eyebrow block">Penguin mischief</span>
+          <h2 className="mt-1 font-[Manrope] text-4xl font-extrabold tracking-[-.045em]">
+            {step === 'glacier' && selectedFriend
+              ? `${selectedFriend.name}’s penguins`
+              : 'Yoink a Friend'}
+          </h2>
+          <p className="mt-2 max-w-xl text-sm text-[var(--muted)]">
+            {step === 'glacier'
+              ? 'The bird has landed. Explore the glacier and choose your target.'
+              : 'Review a friend’s progress or select them to continue.'}
+          </p>
+        </div>
+        <span className="rounded-full bg-[#fff0d8] px-4 py-2 text-xs font-extrabold text-[#9a641b]">
+          {step === 'glacier' ? 'Friend glacier' : 'Friends overview'}
+        </span>
+      </header>
+
+      {step === 'friends' ? (
+        <>
+          <section className="mx-auto w-full max-w-2xl rounded-[28px] border border-[var(--line)] bg-[var(--card)] p-5 shadow-[0_12px_35px_rgba(34,100,117,.08)]">
+            <div className="mb-4 flex items-center justify-between gap-3">
+              <div>
+                <span className="eyebrow">Your circle</span>
+                <h3 className="mt-1 font-[Manrope] text-lg font-extrabold">Friends</h3>
+              </div>
+              <span className="text-xs font-bold text-[var(--muted)]">
+                {friends.length} friends
+              </span>
+            </div>
+            <div className="grid gap-3">
+              {friends.map((friend) => {
+                const selected = friend.id === selectedFriendId
+                const initials = friend.name
+                  .split(' ')
+                  .map((part) => part[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase()
+
+                return (
+                  <article
+                    className={`overflow-hidden rounded-2xl border transition duration-300 ${
+                      selected
+                        ? 'border-cyan-400 bg-cyan-50 shadow-[0_8px_20px_rgba(29,138,164,.12)]'
+                        : 'border-[var(--line)] bg-[var(--ice)]'
+                    }`}
+                    key={friend.id}
+                  >
+                    <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 p-2">
+                      <button
+                        aria-expanded={selected}
+                        className="flex min-w-0 items-center gap-3 rounded-xl p-1 text-left"
+                        onClick={() => setSelectedFriendId(selected ? null : friend.id)}
+                        type="button"
+                      >
+                        <span
+                          className={`grid size-11 shrink-0 place-items-center rounded-2xl bg-gradient-to-br ${friendAvatarClasses[friend.avatarColor] ?? friendAvatarClasses.violet} font-[Manrope] text-xs font-extrabold text-white shadow-sm`}
+                        >
+                          {initials}
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <strong className="block truncate text-sm">{friend.name}</strong>
+                          <small className="mt-1 block truncate text-[10px] text-[var(--muted)]">
+                            @{friend.username}
+                          </small>
+                        </span>
+                        <span
+                          className={`text-[var(--muted)] transition-transform duration-300 ${
+                            selected ? 'rotate-90' : ''
+                          }`}
+                        >
+                          <Icon name="chevron" size={14} />
+                        </span>
+                      </button>
+                      <button
+                        className="rounded-xl bg-[var(--blue-dark)] px-4 py-2.5 text-xs font-extrabold text-white shadow-sm transition hover:-translate-y-0.5 hover:shadow-md"
+                        onClick={() => {
+                          setSelectedFriendId(friend.id)
+                          setStep('glacier')
+                        }}
+                        type="button"
+                      >
+                        Select
+                      </button>
+                    </div>
+
+                    <div
+                      aria-hidden={!selected}
+                      className={`grid transition-[grid-template-rows,opacity] duration-300 ease-out ${
+                        selected
+                          ? 'grid-rows-[1fr] opacity-100'
+                          : 'grid-rows-[0fr] opacity-0'
+                      }`}
+                    >
+                      <div className="overflow-hidden">
+                        <div
+                          className={`border-t border-cyan-200/70 px-3 pb-3 pt-3 transition-transform duration-300 ease-out ${
+                            selected ? 'translate-y-0' : 'translate-y-4'
+                          }`}
+                        >
+                          <dl className="grid grid-cols-3 gap-2">
+                            {[
+                              ['Rank', `#${friend.rank}`],
+                              ['Streak', `${6 + friend.rank * 2} days`],
+                              ['Penguins', '8 available'],
+                            ].map(([label, value]) => (
+                              <div className="rounded-xl bg-white/65 p-2.5" key={label}>
+                                <dt className="text-[8px] font-bold uppercase tracking-[.08em] text-[var(--muted)]">
+                                  {label}
+                                </dt>
+                                <dd className="mt-1 font-[Manrope] text-xs font-extrabold">
+                                  {value}
+                                </dd>
+                              </div>
+                            ))}
+                          </dl>
+                          <div className="mt-3 flex flex-wrap gap-2">
+                            {[
+                              `${friend.leaderboardScore.toLocaleString()} focus points`,
+                              `${6 + friend.rank * 2}-day streak`,
+                              `Ranked #${friend.rank}`,
+                            ].map((achievement) => (
+                              <span
+                                className="inline-flex items-center gap-1.5 rounded-full bg-white/65 px-2.5 py-1.5 text-[9px] font-bold"
+                                key={achievement}
+                              >
+                                <Icon name="medal" size={12} />
+                                {achievement}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </article>
+                )
+              })}
+            </div>
+          </section>
+        </>
+      ) : null}
+    </section>
   )
 }
 
@@ -1766,6 +1966,10 @@ export default function App({
   const [activeNav, setActiveNav] = useState('Home')
   const [challengeStarted, setChallengeStarted] = useState(false)
   const [rewardsOpen, setRewardsOpen] = useState(false)
+  const [yoinkUnlocked, setYoinkUnlocked] = useState(false)
+  const [stolenPenguins, setStolenPenguins] = useState(0)
+  const [returnFogVisible, setReturnFogVisible] = useState(false)
+  const [returnFogClearing, setReturnFogClearing] = useState(false)
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
   const [icebergOpen, setIcebergOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -1808,6 +2012,16 @@ export default function App({
   const [pausedApps, setPausedApps] = useState<Set<string>>(
     () => new Set(['Instagram', 'TikTok', 'Discord']),
   )
+
+  useEffect(() => {
+    if (!returnFogVisible) return
+    const clearTimer = window.setTimeout(() => setReturnFogClearing(true), 80)
+    const removeTimer = window.setTimeout(() => setReturnFogVisible(false), 900)
+    return () => {
+      window.clearTimeout(clearTimer)
+      window.clearTimeout(removeTimer)
+    }
+  }, [returnFogVisible])
 
   useEffect(() => {
     const storedState = loadLocalUserState()
@@ -2020,6 +2234,18 @@ export default function App({
             pausedApps={pausedApps}
             sessionLengthMinutes={studyLengthMinutes}
           />
+        ) : activeNav === 'Yoink a Friend' ? (
+          <YoinkFriendPage
+            darkMode={darkMode}
+            friends={socialData.friends}
+            onBack={() => setActiveNav('Home')}
+            onYoinkSuccess={() => {
+              setStolenPenguins((current) => current + 1)
+              setReturnFogClearing(false)
+              setReturnFogVisible(true)
+              setActiveNav('Home')
+            }}
+          />
         ) : activeNav === 'Profile' ? (
           <SettingsPage
             dailyStudyHours={dailyStudyHours}
@@ -2034,7 +2260,7 @@ export default function App({
         ) : (
           <>
             <section id="penguin-stage" className="penguin-stage">
-              <ThreeGlacierScene darkMode={darkMode} />
+              <ThreeGlacierScene darkMode={darkMode} bonusPenguins={stolenPenguins} />
               <div className="level-card colony-level-card">
                 <div className="level-top">
                   <div className="crystal-badge">
@@ -2068,34 +2294,52 @@ export default function App({
             </section>
 
             <section className="quick-actions" aria-label="Quick actions">
-              {[
-                [
-                  'check',
-                  'Tasks for today',
-                  `${Math.max(TOTAL_DAILY_TASKS - completedTasks.size, 0)} ready`,
-                ],
-              ].map(([icon, title, caption]) => (
+              <button
+                aria-expanded={rewardsOpen}
+                aria-haspopup="dialog"
+                className="quick-card quick-card-grid"
+                onClick={() => setRewardsOpen(true)}
+                type="button"
+              >
+                <span className="quick-icon">
+                  <Icon name="check" size={27} />
+                </span>
+                <span>
+                  <strong>Tasks for today</strong>
+                  <small>{Math.max(TOTAL_DAILY_TASKS - completedTasks.size, 0)} ready</small>
+                </span>
+                <Icon name="chevron" size={15} />
+              </button>
+
+              <div
+                className={`quick-card !gap-0 !p-0${yoinkUnlocked ? '' : ' grayscale-[.35]'}`}
+              >
                 <button
-                  className="quick-card quick-card-grid"
-                  key={title}
-                  onClick={() => {
-                    if (title === 'Tasks for today') {
-                      setRewardsOpen(true)
-                    }
-                  }}
-                  aria-expanded={title === 'Tasks for today' ? rewardsOpen : undefined}
-                  aria-haspopup={title === 'Tasks for today' ? 'dialog' : undefined}
+                  aria-label={`${yoinkUnlocked ? 'Lock' : 'Unlock'} Yoink a Friend`}
+                  aria-pressed={yoinkUnlocked}
+                  className={`quick-icon m-3 mr-0 shrink-0 transition hover:scale-105 ${
+                    yoinkUnlocked ? '' : 'opacity-60'
+                  }`}
+                  onClick={() => setYoinkUnlocked((current) => !current)}
+                  title={`${yoinkUnlocked ? 'Lock' : 'Unlock'} Yoink a Friend`}
+                  type="button"
                 >
-                  <span className="quick-icon">
-                    <Icon name={icon as IconName} size={27} />
-                  </span>
-                  <span>
-                    <strong>{title}</strong>
-                    <small>{caption}</small>
+                  <Icon name={yoinkUnlocked ? 'checkmark' : 'lock'} size={25} />
+                </button>
+                <button
+                  className={`flex min-w-0 flex-1 items-center gap-3 px-3 py-4 text-left ${
+                    yoinkUnlocked ? '' : 'opacity-60'
+                  }`}
+                  onClick={() => setActiveNav('Yoink a Friend')}
+                  type="button"
+                >
+                  <span className="min-w-0 flex-1">
+                    <strong>Yoink a Friend</strong>
+                    <small>Penguin steal · {yoinkUnlocked ? 'Unlocked' : 'Locked'}</small>
                   </span>
                   <Icon name="chevron" size={15} />
                 </button>
-              ))}
+              </div>
             </section>
 
             {rewardsOpen &&
@@ -2158,6 +2402,15 @@ export default function App({
           </>
         )}
       </section>
+
+      {returnFogVisible && (
+        <div
+          aria-hidden="true"
+          className={`pointer-events-none fixed inset-0 z-[10000] bg-[radial-gradient(circle_at_50%_50%,rgba(235,246,255,.96)_0%,rgba(214,234,248,.99)_70%,rgba(198,224,244,1)_100%)] backdrop-blur-md transition-opacity duration-700 ${
+            returnFogClearing ? 'opacity-0' : 'opacity-100'
+          }`}
+        />
+      )}
 
       <nav className="bottom-nav" aria-label="Main navigation">
         {[
