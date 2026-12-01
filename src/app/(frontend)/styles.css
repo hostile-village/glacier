@@ -68,6 +68,16 @@ body .fixed.inset-0 {
   background: linear-gradient(180deg, var(--scene-water) 0, var(--scene-deep-water) 100%);
 }
 
+body:has(.app-shell:not(.dark-mode)) {
+  background: #fff;
+}
+.app-shell:not(.dark-mode) {
+  background: #fff;
+}
+.app-shell:not(.dark-mode) .ambient {
+  background: transparent;
+}
+
 .ambient {
   position: absolute;
   border-radius: 999px;
@@ -1746,6 +1756,46 @@ body.glacier-maximized .bottom-nav {
   min-width: 150px;
   padding: 10px 18px;
   flex: 0 0 auto;
+}
+.focus-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.focus-duration-control {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  border: 1px solid rgba(30, 105, 125, 0.16);
+  border-radius: 999px;
+  background: var(--card);
+  box-shadow: 0 8px 20px rgba(34, 100, 117, 0.08);
+}
+.focus-duration-control button {
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 0;
+  border-radius: 50%;
+  color: var(--muted);
+  background: var(--ice);
+  font-size: 19px;
+  font-weight: 700;
+}
+.focus-duration-control button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+.focus-duration-value {
+  min-width: 28px;
+  color: var(--ink);
+  font:
+    800 13px 'Manrope',
+    sans-serif;
+  text-align: center;
 }
 .timer-card-top {
   display: flex;

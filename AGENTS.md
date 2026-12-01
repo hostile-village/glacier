@@ -21,8 +21,8 @@ single-user test: no multi-user features, no production concerns, no backend.
 - The static export is wrapped in a Capacitor 8 Android shell (`android/`),
   which is what actually ships to the test user's phone. After a build, sync
   the shell with `npx cap sync` and deploy with `npx cap run android`.
-- No database. All state is on-device, through `src/lib/storage.ts`:
-  `@capacitor/preferences` on Android, `localStorage` in the browser.
+- No database. All state is on-device, through `src/lib/storage.ts` and
+  `@capacitor/preferences` on Android and in the browser.
 - Any fetch request to a server for approval uses a dummy URL; that URL is not
   currently exposed by any active server, so the request does not reach a
   functioning approval endpoint.

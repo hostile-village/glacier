@@ -16,8 +16,7 @@ for changing the 3D penguin count.
   Completion state is persisted in the local profile.
 - `GlacierApp` loads the collection through `loadPenguinCollection` and
   refreshes it when the native app returns to the foreground. The shared
-  storage layer uses `@capacitor/preferences` on native and localStorage in
-  the browser.
+  storage layer uses `@capacitor/preferences` on native and in the browser.
 - `ThreeGlacierScene` currently creates five wandering penguins in code and
   does not accept a collection/count prop. It has rotate and maximize
   interactions; no user-facing penguin-count setting was found.
@@ -96,9 +95,9 @@ explicitly confirmed product decisions. See **Open decision** below.
    - Append it to the latest collection and persist via
      `savePenguinCollection` in `src/lib/penguins.ts` / `src/lib/storage.ts`.
      Update React state only after persistence succeeds, so an error is
-     surfaced rather than shown as a successful reward. The current browser
-     storage wrapper suppresses localStorage write errors; make collection
-     write failures observable without broadening unrelated storage behavior.
+     surfaced rather than shown as a successful reward. The shared storage
+     layer uses Preferences on all platforms and exposes collection write
+     failures.
 
 3. **Remove the bird-stealing notification and 2D island navigation**
    - Remove the seeded `stole` notification, its notification rendering and
@@ -117,7 +116,7 @@ explicitly confirmed product decisions. See **Open decision** below.
 4. **Drive the 3D population from Preferences-backed collection state**
    - Keep the collection read in `GlacierApp` through
      `loadPenguinCollection`; its storage key is read from
-     `@capacitor/preferences` on native and localStorage in the browser.
+     `@capacitor/preferences` on native and in the browser.
      Derive `penguinCount` from the loaded collection and pass it to
      `ThreeGlacierScene`; do not add a second storage read in the renderer.
    - In `src/components/ThreeGlacierScene.tsx`, create/remove wandering models
@@ -136,7 +135,7 @@ explicitly confirmed product decisions. See **Open decision** below.
   one; pending/rejected/network failure grant none; retry and repeated
   polling do not duplicate; a new completion cycle can earn a new penguin.
 - Storage tests: appending a valid penguin persists through the existing
-  Preferences/localStorage abstraction and collection parsing retains it.
+  Preferences abstraction and collection parsing retains it.
 - UI tests: the wheel and theft outcome are gone; pending/rejected/retry and
   approved reward copy are correct. The seeded bird-stealing notification and
   its navigation callback are absent, and no `IcebergFullscreen` render call

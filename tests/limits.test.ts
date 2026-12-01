@@ -66,8 +66,9 @@ describe('limits round-trip through the storage layer', () => {
     await expect(loadAppLimits()).resolves.toEqual({})
   })
 
-  describe('with a web-style localStorage available', () => {
+  describe('with the Preferences web storage available', () => {
     const store = new Map<string, string>()
+    const preferenceKey = (key: string) => `CapacitorStorage.${key}`
 
     beforeEach(() => {
       store.clear()
@@ -121,7 +122,7 @@ describe('limits round-trip through the storage layer', () => {
     it('round-trips exactly through the stored JSON', async () => {
       const limits = { 'com.instagram.android': 60, 'com.twitter.android': null }
       await saveAppLimits(limits)
-      expect(store.get(APP_LIMITS_STORAGE_KEY)).toBe(
+      expect(store.get(preferenceKey(APP_LIMITS_STORAGE_KEY))).toBe(
         '{"com.instagram.android":60,"com.twitter.android":null}',
       )
     })

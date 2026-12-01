@@ -10,6 +10,7 @@ import {
 
 describe('onboarding storage', () => {
   const store = new Map<string, string>()
+  const preferenceKey = (key: string) => `CapacitorStorage.${key}`
 
   beforeEach(() => {
     store.clear()
@@ -37,13 +38,13 @@ describe('onboarding storage', () => {
       blockAllAppsInFocusMode: true,
       friendControlEnabled: true,
     })
-    expect(store.get(ONBOARDING_ANSWERS_STORAGE_KEY)).toBe(
+    expect(store.get(preferenceKey(ONBOARDING_ANSWERS_STORAGE_KEY))).toBe(
       '{"batteryOptimizationOffRequested":true,"blockAllAppsInFocusMode":true,"friendControlEnabled":true}',
     )
   })
 
   it('defaults malformed or missing answers to empty answers', async () => {
-    store.set(ONBOARDING_ANSWERS_STORAGE_KEY, 'not json')
+    store.set(preferenceKey(ONBOARDING_ANSWERS_STORAGE_KEY), 'not json')
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: false,
       blockAllAppsInFocusMode: false,
@@ -53,7 +54,7 @@ describe('onboarding storage', () => {
 
   it('keeps old saved answers compatible', async () => {
     store.set(
-      ONBOARDING_ANSWERS_STORAGE_KEY,
+      preferenceKey(ONBOARDING_ANSWERS_STORAGE_KEY),
       '{"focusGoal":"Finish my course project","batteryOptimizationOffRequested":true}',
     )
     await expect(loadOnboardingAnswers()).resolves.toEqual({
@@ -64,7 +65,10 @@ describe('onboarding storage', () => {
   })
 
   it('defaults friend control off for existing saved answers', async () => {
-    store.set(ONBOARDING_ANSWERS_STORAGE_KEY, '{"batteryOptimizationOffRequested":true}')
+    store.set(
+      preferenceKey(ONBOARDING_ANSWERS_STORAGE_KEY),
+      '{"batteryOptimizationOffRequested":true}',
+    )
 
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: true,
@@ -79,7 +83,7 @@ describe('onboarding storage', () => {
     await markOnboardingCompleted()
 
     await expect(hasCompletedOnboarding()).resolves.toBe(true)
-    expect(store.get(ONBOARDING_COMPLETED_STORAGE_KEY)).toBe('true')
+    expect(store.get(preferenceKey(ONBOARDING_COMPLETED_STORAGE_KEY))).toBe('true')
   })
 
   it('does not report completion if the preference write fails', async () => {

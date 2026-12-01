@@ -4,8 +4,18 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { loadOnboardingAnswers, saveOnboardingAnswers } from '@/lib/onboarding'
+import {
+  checkPauseCountdownRequestStatus,
+  createPauseCountdownRequestMessage,
+  loadPendingPauseCountdownRequest,
+  savePendingPauseCountdownRequest,
+  submitFriendControlDisableRequest,
+  submitPauseCountdownRequest,
+  type PendingPauseCountdownRequest,
+} from '@/lib/app-limit-accountability'
 import AppPermissionControls from './AppPermissionControls'
-import { STUDY_LENGTH_PRESETS } from '@/lib/local-profile'
+import DebugLogViewer from './DebugLogViewer'
+import FriendControlDialog from './FriendControlDialog'
 import {
   DEFAULT_PAUSE_SECONDS,
   MAX_PAUSE_SECONDS,
@@ -15,7 +25,6 @@ import {
   clearGlacierData,
   getItem,
   normalizePauseSeconds,
-  setItem,
   setItemStrict,
 } from '@/lib/storage'
 
@@ -104,22 +113,24 @@ export function SettingsPage({
   data,
   onProfileChange,
   onOpenAppLimits,
-  onStudyLengthChange,
-  studyLengthMinutes,
 }: {
   data: SocialData
   onProfileChange: (updates: Partial<Pick<SocialUser, 'name' | 'username' | 'avatarColor'>>) => void
   onOpenAppLimits: () => void
-  onStudyLengthChange: (minutes: number) => void
-  studyLengthMinutes: number
 }) {
   const [message, setMessage] = useState('')
   const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
   const [draftPauseSeconds, setDraftPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
   const [friendControlEnabled, setFriendControlEnabled] = useState(false)
   const [friendControlSaving, setFriendControlSaving] = useState(false)
+  const [friendControlDialog, setFriendControlDialog] = useState<'enable' | 'disable' | null>(null)
+  const [friendControlRequestState, setFriendControlRequestState] = useState<
+    'submitting' | 'submitted' | 'error' | undefined
+  >()
+  const [friendControlRequestError, setFriendControlRequestError] = useState('')
   const [savingPauseSeconds, setSavingPauseSeconds] = useState(false)
-  const [confirmingPauseSeconds, setConfirmingPauseSeconds] = useState(false)
+  const [pendingCountdownRequest, setPendingCountdownRequest] =
+    useState<PendingPauseCountdownRequest | null>(null)
   const [settingsReady, setSettingsReady] = useState(false)
   const [clearingData, setClearingData] = useState(false)
 
@@ -127,12 +138,14 @@ export function SettingsPage({
     let cancelled = false
     void (async () => {
       try {
-        const [saved, answers] = await Promise.all([
+        const [saved, answers, pendingRequest] = await Promise.all([
           getItem(PAUSE_SECONDS_STORAGE_KEY),
           loadOnboardingAnswers(),
+          loadPendingPauseCountdownRequest(),
         ])
         if (cancelled) return
         setFriendControlEnabled(answers.friendControlEnabled)
+        setPendingCountdownRequest(pendingRequest)
         if (saved) {
           const parsed = Number.parseInt(saved, 10)
           if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
@@ -155,38 +168,117 @@ export function SettingsPage({
     }
   }, [])
 
+  useEffect(() => {
+    if (!settingsReady || !pendingCountdownRequest) return
+    let cancelled = false
+    const pollCountdownRequest = async () => {
+      const result = await checkPauseCountdownRequestStatus(pendingCountdownRequest)
+      if (cancelled) return
+      if (result.status === 'approved') {
+        try {
+          await setItemStrict(
+            PAUSE_SECONDS_STORAGE_KEY,
+            String(pendingCountdownRequest.targetPauseSeconds),
+          )
+          await savePendingPauseCountdownRequest(null)
+          setPauseSeconds(pendingCountdownRequest.targetPauseSeconds)
+          setDraftPauseSeconds(pendingCountdownRequest.targetPauseSeconds)
+          setPendingCountdownRequest(null)
+          setMessage('Countdown duration approved and applied.')
+        } catch (error) {
+          setMessage(
+            `Approved countdown duration could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
+      } else if (result.status === 'rejected') {
+        try {
+          await savePendingPauseCountdownRequest(null)
+          setPendingCountdownRequest(null)
+          setDraftPauseSeconds(pauseSeconds)
+          setMessage('Countdown change rejected. The current duration remains.')
+        } catch (error) {
+          setMessage(
+            `Countdown request could not be cleared: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
+      }
+    }
+
+    void pollCountdownRequest()
+    const interval = window.setInterval(() => void pollCountdownRequest(), 15_000)
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+    }
+  }, [settingsReady, pendingCountdownRequest, pauseSeconds])
+
   const updatePauseSeconds = (next: number) => {
+    if (!settingsReady || savingPauseSeconds || pendingCountdownRequest) return
     const clamped = normalizePauseSeconds(next)
-    if (clamped < draftPauseSeconds) return
+    if (clamped === draftPauseSeconds) return
     setDraftPauseSeconds(clamped)
     if (!friendControlEnabled) {
-      setPauseSeconds(clamped)
-      void setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
+      void persistCountdown(clamped)
     }
   }
 
-  const changeFriendControl = async (enabled: boolean) => {
+  const persistCountdown = async (seconds: number) => {
+    setSavingPauseSeconds(true)
+    setMessage('')
+    try {
+      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(seconds))
+      setPauseSeconds(seconds)
+      setDraftPauseSeconds(seconds)
+    } catch (error) {
+      setDraftPauseSeconds(pauseSeconds)
+      setMessage(
+        `Countdown duration could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+      )
+    } finally {
+      setSavingPauseSeconds(false)
+    }
+  }
+
+  const changeFriendControl = (enabled: boolean) => {
     if (!enabled) {
       if (friendControlEnabled) {
-        setMessage('You need friend permission to turn off friend control.')
+        setFriendControlDialog('disable')
+        void requestFriendControlDisable()
       }
       return
     }
-    if (
-      friendControlEnabled ||
-      !window.confirm(
-        'Turning on friend control means you won’t be able to turn it back off without friend permission. Continue?',
-      )
-    ) {
-      return
-    }
+    if (!friendControlEnabled) setFriendControlDialog('enable')
+  }
 
+  const requestFriendControlDisable = async () => {
+    if (friendControlSaving) return
+    setFriendControlSaving(true)
+    setMessage('')
+    setFriendControlRequestState('submitting')
+    setFriendControlRequestError('')
+    try {
+      await submitFriendControlDisableRequest()
+      setFriendControlRequestState('submitted')
+      setMessage('Permission request sent. Friend control remains on while your friend reviews it.')
+    } catch (error) {
+      const requestError =
+        error instanceof Error ? error.message : 'The permission request could not be sent.'
+      setFriendControlRequestError(requestError)
+      setFriendControlRequestState('error')
+      setMessage(`Friend control request could not be submitted: ${requestError}`)
+    } finally {
+      setFriendControlSaving(false)
+    }
+  }
+
+  const enableFriendControl = async () => {
     setFriendControlSaving(true)
     setMessage('')
     try {
       const answers = await loadOnboardingAnswers()
       await saveOnboardingAnswers({ ...answers, friendControlEnabled: true })
       setFriendControlEnabled(true)
+      setFriendControlDialog(null)
     } catch (error) {
       setMessage(
         `Friend control could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
@@ -197,23 +289,73 @@ export function SettingsPage({
   }
 
   const saveCountdown = async () => {
-    if (draftPauseSeconds <= pauseSeconds) return
+    if (
+      !friendControlEnabled ||
+      draftPauseSeconds === pauseSeconds ||
+      savingPauseSeconds ||
+      pendingCountdownRequest
+    ) {
+      return
+    }
     setSavingPauseSeconds(true)
     setMessage('')
     try {
-      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(draftPauseSeconds))
-      setPauseSeconds(draftPauseSeconds)
-      setConfirmingPauseSeconds(false)
+      if (draftPauseSeconds > pauseSeconds) {
+        await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(draftPauseSeconds))
+        setPauseSeconds(draftPauseSeconds)
+        return
+      }
+
+      const request: PendingPauseCountdownRequest = {
+        requestType: 'pause_countdown',
+        currentPauseSeconds: pauseSeconds,
+        targetPauseSeconds: draftPauseSeconds,
+        message: createPauseCountdownRequestMessage(pauseSeconds, draftPauseSeconds),
+        submittedAt: Date.now(),
+        lastStatusError: null,
+        submissionAttempts: 0,
+        lastSubmissionError: null,
+      }
+      await savePendingPauseCountdownRequest(request)
+      setPendingCountdownRequest(request)
+      await sendCountdownRequest(request)
     } catch (error) {
       setMessage(
-        `Countdown duration could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+        `Countdown change could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
       )
     } finally {
       setSavingPauseSeconds(false)
     }
   }
 
-  const studyLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(studyLengthMinutes))
+  const sendCountdownRequest = async (request: PendingPauseCountdownRequest) => {
+    try {
+      await submitPauseCountdownRequest(request, (submissionState) => {
+        setPendingCountdownRequest((current) => {
+          if (!current) return current
+          const updated = { ...current, ...submissionState }
+          void savePendingPauseCountdownRequest(updated)
+          return updated
+        })
+      })
+      setMessage('Request submitted. Pending friend approval.')
+    } catch (error) {
+      setMessage(
+        `Countdown approval request could not be submitted: ${error instanceof Error ? error.message : 'Unknown network error.'}`,
+      )
+    }
+  }
+
+  const retryCountdownRequest = async () => {
+    if (!pendingCountdownRequest || savingPauseSeconds) return
+    setSavingPauseSeconds(true)
+    setMessage('')
+    try {
+      await sendCountdownRequest(pendingCountdownRequest)
+    } finally {
+      setSavingPauseSeconds(false)
+    }
+  }
 
   const handleClearData = async () => {
     if (
@@ -405,40 +547,6 @@ export function SettingsPage({
             </label>
             <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
               <span>
-                <strong className="block text-[11px]">Focus period time</strong>
-                <small className="mt-1 block text-[9px] text-[var(--muted)]">
-                  Minutes per focus session
-                </small>
-              </span>
-              <span className="flex items-center overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--card)]">
-                <button
-                  aria-label="Decrease focus period time"
-                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={studyLengthIndex === 0}
-                  onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex - 1])}
-                  type="button"
-                >
-                  ‹
-                </button>
-                <strong
-                  aria-label={`${studyLengthMinutes} minutes`}
-                  className="min-w-12 text-center text-xs"
-                >
-                  {studyLengthMinutes} mins
-                </strong>
-                <button
-                  aria-label="Increase focus period time"
-                  className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={studyLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
-                  onClick={() => onStudyLengthChange(STUDY_LENGTH_PRESETS[studyLengthIndex + 1])}
-                  type="button"
-                >
-                  ›
-                </button>
-              </span>
-            </label>
-            <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
-              <span>
                 <strong className="block text-[11px]">Countdown Duration</strong>
                 <small className="mt-1 block text-[9px] text-[var(--muted)]">
                   Seconds before YES / NO appears
@@ -448,7 +556,12 @@ export function SettingsPage({
                 <button
                   aria-label="Decrease Pause Seconds"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled
+                  disabled={
+                    !settingsReady ||
+                    draftPauseSeconds <= MIN_PAUSE_SECONDS ||
+                    savingPauseSeconds ||
+                    Boolean(pendingCountdownRequest)
+                  }
                   onClick={() => updatePauseSeconds(draftPauseSeconds - PAUSE_SECONDS_STEP)}
                   type="button"
                 >
@@ -467,7 +580,7 @@ export function SettingsPage({
                     !settingsReady ||
                     draftPauseSeconds >= MAX_PAUSE_SECONDS ||
                     savingPauseSeconds ||
-                    confirmingPauseSeconds
+                    Boolean(pendingCountdownRequest)
                   }
                   onClick={() => updatePauseSeconds(draftPauseSeconds + PAUSE_SECONDS_STEP)}
                   type="button"
@@ -476,50 +589,51 @@ export function SettingsPage({
                 </button>
               </span>
               <small className="col-span-2 text-[9px] text-[var(--muted)]">
-                The timer can only be shortened during onboarding.
+                {friendControlEnabled
+                  ? 'Shortening this timer requires friend approval.'
+                  : 'You can shorten or lengthen this timer while friend-controlled restrictions are off.'}
               </small>
-              {friendControlEnabled &&
-                draftPauseSeconds > pauseSeconds &&
-                (confirmingPauseSeconds ? (
-                  <div
-                    aria-label="Confirm countdown change"
-                    aria-modal="true"
-                    className="col-span-2 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
-                    role="alertdialog"
-                  >
-                    <p className="text-xs font-semibold text-amber-950">
-                      Are you sure? You won&apos;t be able to reverse this without friend
-                      permission.
-                    </p>
-                    <div className="flex gap-2">
+              {friendControlEnabled && draftPauseSeconds !== pauseSeconds && (
+                <button
+                  className="col-span-2 rounded-lg bg-[#123f50] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                  disabled={savingPauseSeconds || Boolean(pendingCountdownRequest)}
+                  onClick={() => void saveCountdown()}
+                  type="button"
+                >
+                  {savingPauseSeconds
+                    ? 'Saving…'
+                    : draftPauseSeconds < pauseSeconds
+                      ? 'Request friend approval'
+                      : 'Save'}
+                </button>
+              )}
+              {pendingCountdownRequest && (
+                <div
+                  className="col-span-2 grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3"
+                  role="status"
+                >
+                  <p className="text-xs font-semibold text-amber-950">
+                    Countdown reduction to {pendingCountdownRequest.targetPauseSeconds}s is awaiting
+                    friend approval.
+                  </p>
+                  {pendingCountdownRequest.lastSubmissionError && (
+                    <>
+                      <small className="text-[10px] text-amber-900">
+                        The approval server could not be reached. Your current timer remains
+                        unchanged.
+                      </small>
                       <button
-                        className="rounded-lg bg-[#123f50] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                        className="justify-self-start rounded-lg border border-amber-500 px-3 py-1.5 text-[10px] font-bold text-amber-950 disabled:opacity-50"
                         disabled={savingPauseSeconds}
-                        onClick={() => void saveCountdown()}
+                        onClick={() => void retryCountdownRequest()}
                         type="button"
                       >
-                        {savingPauseSeconds ? 'Saving…' : 'Yes'}
+                        Retry request
                       </button>
-                      <button
-                        className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs font-bold text-[var(--ink)]"
-                        disabled={savingPauseSeconds}
-                        onClick={() => setConfirmingPauseSeconds(false)}
-                        type="button"
-                      >
-                        Cancel
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <button
-                    className="col-span-2 rounded-lg bg-[#123f50] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
-                    disabled={savingPauseSeconds}
-                    onClick={() => setConfirmingPauseSeconds(true)}
-                    type="button"
-                  >
-                    Save
-                  </button>
-                ))}
+                    </>
+                  )}
+                </div>
+              )}
             </label>
             <button
               className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3 text-left text-xs font-bold text-[var(--blue-dark)] hover:opacity-80"
@@ -528,6 +642,7 @@ export function SettingsPage({
             >
               Edit app limits
             </button>
+            <DebugLogViewer />
             <button
               className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
               disabled={clearingData}
@@ -549,6 +664,16 @@ export function SettingsPage({
           </section>
         </div>
       </div>
+      {friendControlDialog && (
+        <FriendControlDialog
+          mode={friendControlDialog}
+          onClose={() => setFriendControlDialog(null)}
+          onConfirmEnable={() => void enableFriendControl()}
+          onRetryRequest={() => void requestFriendControlDisable()}
+          requestError={friendControlRequestError}
+          requestState={friendControlRequestState}
+        />
+      )}
     </section>
   )
 }

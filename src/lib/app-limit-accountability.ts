@@ -1,8 +1,16 @@
-import { getItem, setItem } from './storage'
+import {
+  getItem,
+  MAX_PAUSE_SECONDS,
+  MIN_PAUSE_SECONDS,
+  PAUSE_SECONDS_STEP,
+  setItem,
+} from './storage'
 
 export const APP_LIMIT_APPROVAL_BASE_URL = 'http://localhost:8000'
 export const PENDING_LIMIT_REQUESTS_STORAGE_KEY = 'glacier_pending_app_limit_requests_v1'
 export const PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY = 'glacier_pending_focus_pause_requests_v1'
+export const PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY =
+  'glacier_pending_pause_countdown_request_v1'
 export const TASK_REWARD_REQUEST_STORAGE_KEY = 'glacier_task_reward_request_v1'
 export const NETWORK_ERROR_MESSAGE =
   'You need approval for this change. The app could not connect to the server to get permission; please contact the developers.'
@@ -17,6 +25,8 @@ export interface PendingLimitRequest {
   message: string
   submittedAt: number
   lastStatusError: string | null
+  submissionAttempts?: number
+  lastSubmissionError?: string | null
 }
 
 export type PendingLimitRequests = Record<string, PendingLimitRequest>
@@ -30,9 +40,29 @@ export interface PendingFocusPauseRequest {
   message: string
   submittedAt: number
   lastStatusError: string | null
+  submissionAttempts?: number
+  lastSubmissionError?: string | null
 }
 
 export type PendingFocusPauseRequests = Record<string, PendingFocusPauseRequest>
+
+export interface FriendControlDisableRequest {
+  requestType: 'friend_control'
+  currentEnabled: true
+  targetEnabled: false
+  message: string
+}
+
+export interface PendingPauseCountdownRequest {
+  requestType: 'pause_countdown'
+  currentPauseSeconds: number
+  targetPauseSeconds: number
+  message: string
+  submittedAt: number
+  lastStatusError: string | null
+  submissionAttempts?: number
+  lastSubmissionError?: string | null
+}
 
 export interface PendingTaskRewardRequest {
   requestType: 'task_reward'
@@ -44,6 +74,8 @@ export interface PendingTaskRewardRequest {
   status: 'pending' | 'rejected'
   rewarded: boolean
   lastStatusError: string | null
+  submissionAttempts?: number
+  lastSubmissionError?: string | null
 }
 
 export interface LimitRequestStatusResult {
@@ -58,6 +90,51 @@ export class LimitRequestError extends Error {
   ) {
     super(message)
   }
+}
+
+export const MAX_SUBMISSION_ATTEMPTS = 5
+
+export interface SubmissionStateChange {
+  submissionAttempts: number
+  lastSubmissionError: string | null
+}
+
+function isValidPersistedLimit(limit: unknown): limit is LimitTarget {
+  return (
+    limit === null ||
+    (typeof limit === 'number' && Number.isInteger(limit) && limit >= 5 && limit <= 240)
+  )
+}
+
+async function submitWithRetries(
+  submitOnce: () => Promise<void>,
+  onStateChange?: (state: SubmissionStateChange) => void,
+): Promise<void> {
+  let lastError: LimitRequestError | null = null
+
+  for (
+    let submissionAttempts = 1;
+    submissionAttempts <= MAX_SUBMISSION_ATTEMPTS;
+    submissionAttempts++
+  ) {
+    onStateChange?.({ submissionAttempts, lastSubmissionError: null })
+    try {
+      await submitOnce()
+      onStateChange?.({ submissionAttempts, lastSubmissionError: null })
+      return
+    } catch (error) {
+      lastError =
+        error instanceof LimitRequestError
+          ? error
+          : new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+      onStateChange?.({
+        submissionAttempts,
+        lastSubmissionError: lastError.code,
+      })
+    }
+  }
+
+  throw lastError ?? new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
 }
 
 export function formatLimitTarget(limit: LimitTarget): string {
@@ -95,13 +172,12 @@ export function parsePendingLimitRequests(raw: string | null | undefined): Pendi
       const request = value as Partial<PendingLimitRequest>
       if (
         typeof request.packageName !== 'string' ||
+        request.packageName !== packageName ||
         typeof request.appName !== 'string' ||
         typeof request.message !== 'string' ||
         typeof request.submittedAt !== 'number' ||
-        (request.currentLimit !== null &&
-          (typeof request.currentLimit !== 'number' || !Number.isInteger(request.currentLimit))) ||
-        (request.targetLimit !== null &&
-          (typeof request.targetLimit !== 'number' || !Number.isInteger(request.targetLimit)))
+        !isValidPersistedLimit(request.currentLimit) ||
+        !isValidPersistedLimit(request.targetLimit)
       ) {
         continue
       }
@@ -114,6 +190,17 @@ export function parsePendingLimitRequests(raw: string | null | undefined): Pendi
         submittedAt: request.submittedAt,
         lastStatusError:
           typeof request.lastStatusError === 'string' ? request.lastStatusError : null,
+        ...(typeof request.submissionAttempts === 'number'
+          ? {
+              submissionAttempts: Math.min(
+                MAX_SUBMISSION_ATTEMPTS,
+                Math.max(0, Math.floor(request.submissionAttempts)),
+              ),
+            }
+          : {}),
+        ...(typeof request.lastSubmissionError === 'string'
+          ? { lastSubmissionError: request.lastSubmissionError }
+          : {}),
       }
     }
     return requests
@@ -143,6 +230,7 @@ export function parsePendingFocusPauseRequests(
       const request = value as Partial<PendingFocusPauseRequest>
       if (
         typeof request.packageName !== 'string' ||
+        request.packageName !== packageName ||
         typeof request.appName !== 'string' ||
         request.requestType !== 'focus_pause' ||
         request.currentPauseEnabled !== true ||
@@ -162,6 +250,17 @@ export function parsePendingFocusPauseRequests(
         submittedAt: request.submittedAt,
         lastStatusError:
           typeof request.lastStatusError === 'string' ? request.lastStatusError : null,
+        ...(typeof request.submissionAttempts === 'number'
+          ? {
+              submissionAttempts: Math.min(
+                MAX_SUBMISSION_ATTEMPTS,
+                Math.max(0, Math.floor(request.submissionAttempts)),
+              ),
+            }
+          : {}),
+        ...(typeof request.lastSubmissionError === 'string'
+          ? { lastSubmissionError: request.lastSubmissionError }
+          : {}),
       }
     }
     return requests
@@ -180,60 +279,193 @@ export async function savePendingFocusPauseRequests(
   await setItem(PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY, JSON.stringify(requests))
 }
 
+export function parsePendingPauseCountdownRequest(
+  raw: string | null | undefined,
+): PendingPauseCountdownRequest | null {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    const request = parsed as Partial<PendingPauseCountdownRequest>
+    const isValidPauseSeconds = (seconds: unknown): seconds is number =>
+      typeof seconds === 'number' &&
+      Number.isInteger(seconds) &&
+      seconds >= MIN_PAUSE_SECONDS &&
+      seconds <= MAX_PAUSE_SECONDS &&
+      seconds % PAUSE_SECONDS_STEP === 0
+    if (
+      request.requestType !== 'pause_countdown' ||
+      !isValidPauseSeconds(request.currentPauseSeconds) ||
+      !isValidPauseSeconds(request.targetPauseSeconds) ||
+      request.targetPauseSeconds >= request.currentPauseSeconds ||
+      typeof request.message !== 'string' ||
+      typeof request.submittedAt !== 'number'
+    ) {
+      return null
+    }
+    return {
+      requestType: 'pause_countdown',
+      currentPauseSeconds: request.currentPauseSeconds,
+      targetPauseSeconds: request.targetPauseSeconds,
+      message: request.message,
+      submittedAt: request.submittedAt,
+      lastStatusError: typeof request.lastStatusError === 'string' ? request.lastStatusError : null,
+      ...(typeof request.submissionAttempts === 'number'
+        ? {
+            submissionAttempts: Math.min(
+              MAX_SUBMISSION_ATTEMPTS,
+              Math.max(0, Math.floor(request.submissionAttempts)),
+            ),
+          }
+        : {}),
+      ...(typeof request.lastSubmissionError === 'string'
+        ? { lastSubmissionError: request.lastSubmissionError }
+        : {}),
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function loadPendingPauseCountdownRequest(): Promise<PendingPauseCountdownRequest | null> {
+  return parsePendingPauseCountdownRequest(
+    await getItem(PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY),
+  )
+}
+
+export async function savePendingPauseCountdownRequest(
+  request: PendingPauseCountdownRequest | null,
+): Promise<void> {
+  await setItem(PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY, request ? JSON.stringify(request) : '')
+}
+
+export function createPauseCountdownRequestMessage(
+  currentPauseSeconds: number,
+  targetPauseSeconds: number,
+): string {
+  return `Pause countdown change request. Current duration: ${currentPauseSeconds} seconds. Requested duration: ${targetPauseSeconds} seconds.`
+}
+
 export function createFocusPauseRequestMessage(appName: string): string {
   return `Focus pause change request: ${appName}. Current: pause enabled. Requested: pause disabled.`
+}
+
+export function createFriendControlDisableRequest(): FriendControlDisableRequest {
+  return {
+    requestType: 'friend_control',
+    currentEnabled: true,
+    targetEnabled: false,
+    message: 'Friend control change request: Current: enabled. Requested: disabled.',
+  }
 }
 
 function httpErrorCode(response: Response): string {
   return `HTTP ${response.status}`
 }
 
-export async function submitLimitRequest(request: PendingLimitRequest): Promise<void> {
-  let response: Response
-  try {
-    response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requestType: 'app_limit',
-        packageName: request.packageName,
-        appName: request.appName,
-        currentLimit: request.currentLimit,
-        targetLimit: request.targetLimit,
-        message: request.message,
-      }),
-    })
-  } catch {
-    throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-  }
-  if (!response.ok) {
-    const code = httpErrorCode(response)
-    throw new LimitRequestError(code, `The approval server returned ${code}.`)
-  }
+export async function submitLimitRequest(
+  request: PendingLimitRequest,
+  onStateChange?: (state: SubmissionStateChange) => void,
+): Promise<void> {
+  await submitWithRetries(async () => {
+    let response: Response
+    try {
+      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestType: 'app_limit',
+          packageName: request.packageName,
+          appName: request.appName,
+          currentLimit: request.currentLimit,
+          targetLimit: request.targetLimit,
+          message: request.message,
+        }),
+      })
+    } catch {
+      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+    }
+    if (!response.ok) {
+      const code = httpErrorCode(response)
+      throw new LimitRequestError(code, `The approval server returned ${code}.`)
+    }
+  }, onStateChange)
 }
 
-export async function submitFocusPauseRequest(request: PendingFocusPauseRequest): Promise<void> {
-  let response: Response
-  try {
-    response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requestType: 'focus_pause',
-        packageName: request.packageName,
-        appName: request.appName,
-        currentPauseEnabled: true,
-        targetPauseEnabled: false,
-        message: request.message,
-      }),
-    })
-  } catch {
-    throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-  }
-  if (!response.ok) {
-    const code = httpErrorCode(response)
-    throw new LimitRequestError(code, `The approval server returned ${code}.`)
-  }
+export async function submitFocusPauseRequest(
+  request: PendingFocusPauseRequest,
+  onStateChange?: (state: SubmissionStateChange) => void,
+): Promise<void> {
+  await submitWithRetries(async () => {
+    let response: Response
+    try {
+      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestType: 'focus_pause',
+          packageName: request.packageName,
+          appName: request.appName,
+          currentPauseEnabled: true,
+          targetPauseEnabled: false,
+          message: request.message,
+        }),
+      })
+    } catch {
+      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+    }
+    if (!response.ok) {
+      const code = httpErrorCode(response)
+      throw new LimitRequestError(code, `The approval server returned ${code}.`)
+    }
+  }, onStateChange)
+}
+
+export async function submitFriendControlDisableRequest(): Promise<void> {
+  const request = createFriendControlDisableRequest()
+  await submitWithRetries(async () => {
+    let response: Response
+    try {
+      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      })
+    } catch {
+      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+    }
+    if (!response.ok) {
+      const code = httpErrorCode(response)
+      throw new LimitRequestError(code, `The approval server returned ${code}.`)
+    }
+  })
+}
+
+export async function submitPauseCountdownRequest(
+  request: PendingPauseCountdownRequest,
+  onStateChange?: (state: SubmissionStateChange) => void,
+): Promise<void> {
+  await submitWithRetries(async () => {
+    let response: Response
+    try {
+      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestType: 'pause_countdown',
+          currentPauseSeconds: request.currentPauseSeconds,
+          targetPauseSeconds: request.targetPauseSeconds,
+          message: request.message,
+        }),
+      })
+    } catch {
+      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+    }
+    if (!response.ok) {
+      const code = httpErrorCode(response)
+      throw new LimitRequestError(code, `The approval server returned ${code}.`)
+    }
+  }, onStateChange)
 }
 
 export async function checkLimitRequestStatus(
@@ -263,23 +495,16 @@ export async function checkLimitRequestStatus(
     const payload: unknown = await response.json()
     if (typeof payload === 'object' && payload !== null) {
       const data = payload as Record<string, unknown>
-      const rawStatus =
-        typeof data.status === 'string'
-          ? data.status.toLowerCase()
-          : typeof data.decision === 'string'
-            ? data.decision.toLowerCase()
-            : typeof data.approved === 'boolean'
-              ? data.approved
-                ? 'approved'
-                : 'rejected'
-              : 'pending'
-      const responsePackage =
-        typeof data.packageName === 'string'
-          ? data.packageName
-          : typeof data.package === 'string'
-            ? data.package
-            : null
-      if (responsePackage !== null && responsePackage !== request.packageName) {
+      const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'pending'
+      if (data.requestType !== 'app_limit') {
+        return { status: 'pending' }
+      }
+      if (
+        typeof data.packageName !== 'string' ||
+        data.packageName !== request.packageName ||
+        typeof data.appName !== 'string' ||
+        data.appName !== request.appName
+      ) {
         return { status: 'pending' }
       }
       const responseTarget =
@@ -291,9 +516,53 @@ export async function checkLimitRequestStatus(
                 data.requestedLimit.toLowerCase() === 'no limit'
               ? null
               : undefined
-      if (responseTarget !== undefined && responseTarget !== request.targetLimit) {
+      if (responseTarget === undefined || responseTarget !== request.targetLimit) {
         return { status: 'pending' }
       }
+      if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
+      if (rawStatus === 'rejected' || rawStatus === 'reject' || rawStatus === 'denied') {
+        return { status: 'rejected' }
+      }
+    }
+  } catch {
+    // A successful empty/placeholder response means the request is still pending.
+  }
+  return { status: 'pending' }
+}
+
+export async function checkPauseCountdownRequestStatus(
+  request: PendingPauseCountdownRequest,
+): Promise<LimitRequestStatusResult> {
+  const params = new URLSearchParams({
+    requestType: 'pause_countdown',
+    currentPauseSeconds: String(request.currentPauseSeconds),
+    targetPauseSeconds: String(request.targetPauseSeconds),
+  })
+  let response: Response
+  try {
+    response = await fetch(`${APP_LIMIT_APPROVAL_BASE_URL}/status?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    return { status: 'pending', errorCode: 'NETWORK_ERROR' }
+  }
+  if (!response.ok) {
+    return { status: 'pending', errorCode: httpErrorCode(response) }
+  }
+
+  try {
+    const payload: unknown = await response.json()
+    if (typeof payload === 'object' && payload !== null) {
+      const data = payload as Record<string, unknown>
+      if (
+        data.requestType !== 'pause_countdown' ||
+        data.currentPauseSeconds !== request.currentPauseSeconds ||
+        data.targetPauseSeconds !== request.targetPauseSeconds
+      ) {
+        return { status: 'pending' }
+      }
+      const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'pending'
       if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
       if (rawStatus === 'rejected' || rawStatus === 'reject' || rawStatus === 'denied') {
         return { status: 'rejected' }
@@ -320,6 +589,8 @@ export function createTaskRewardRequest(
     status,
     rewarded: false,
     lastStatusError: null,
+    submissionAttempts: 0,
+    lastSubmissionError: null,
   }
 }
 
@@ -351,6 +622,15 @@ export function parsePendingTaskRewardRequest(
       status: value.status,
       rewarded: value.rewarded,
       lastStatusError: typeof value.lastStatusError === 'string' ? value.lastStatusError : null,
+      submissionAttempts:
+        typeof value.submissionAttempts === 'number' &&
+        Number.isInteger(value.submissionAttempts) &&
+        value.submissionAttempts >= 0 &&
+        value.submissionAttempts <= MAX_SUBMISSION_ATTEMPTS
+          ? value.submissionAttempts
+          : 0,
+      lastSubmissionError:
+        typeof value.lastSubmissionError === 'string' ? value.lastSubmissionError : null,
     }
   } catch {
     return null
@@ -367,27 +647,32 @@ export async function savePendingTaskRewardRequest(
   await setItem(TASK_REWARD_REQUEST_STORAGE_KEY, request === null ? '' : JSON.stringify(request))
 }
 
-export async function submitTaskRewardRequest(request: PendingTaskRewardRequest): Promise<void> {
-  let response: Response
-  try {
-    response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requestType: 'task_reward',
-        cycleId: request.cycleId,
-        attemptId: request.attemptId,
-        completedTaskCount: 5,
-        message: request.message,
-      }),
-    })
-  } catch {
-    throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
-  }
-  if (!response.ok) {
-    const code = httpErrorCode(response)
-    throw new LimitRequestError(code, `The approval server returned ${code}.`)
-  }
+export async function submitTaskRewardRequest(
+  request: PendingTaskRewardRequest,
+  onStateChange?: (state: SubmissionStateChange) => void,
+): Promise<void> {
+  await submitWithRetries(async () => {
+    let response: Response
+    try {
+      response = await fetch(APP_LIMIT_APPROVAL_BASE_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestType: 'task_reward',
+          cycleId: request.cycleId,
+          attemptId: request.attemptId,
+          completedTaskCount: 5,
+          message: request.message,
+        }),
+      })
+    } catch {
+      throw new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
+    }
+    if (!response.ok) {
+      const code = httpErrorCode(response)
+      throw new LimitRequestError(code, `The approval server returned ${code}.`)
+    }
+  }, onStateChange)
 }
 
 export async function checkTaskRewardRequestStatus(
@@ -420,16 +705,7 @@ export async function checkTaskRewardRequestStatus(
     ) {
       return { status: 'pending' }
     }
-    const rawStatus =
-      typeof data.status === 'string'
-        ? data.status.toLowerCase()
-        : typeof data.decision === 'string'
-          ? data.decision.toLowerCase()
-          : typeof data.approved === 'boolean'
-            ? data.approved
-              ? 'approved'
-              : 'rejected'
-            : 'pending'
+    const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'pending'
     if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
     if (rawStatus === 'rejected' || rawStatus === 'reject' || rawStatus === 'denied') {
       return { status: 'rejected' }
@@ -475,16 +751,7 @@ export async function checkFocusPauseRequestStatus(
       ) {
         return { status: 'pending' }
       }
-      const rawStatus =
-        typeof data.status === 'string'
-          ? data.status.toLowerCase()
-          : typeof data.decision === 'string'
-            ? data.decision.toLowerCase()
-            : typeof data.approved === 'boolean'
-              ? data.approved
-                ? 'approved'
-                : 'rejected'
-              : 'pending'
+      const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'pending'
       if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
       if (rawStatus === 'rejected' || rawStatus === 'reject' || rawStatus === 'denied') {
         return { status: 'rejected' }

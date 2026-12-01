@@ -32,10 +32,10 @@ doesn't render properly, and whether it depends on a Node server.
    - All asset paths (`/_next/static/chunks/*.js`, `/coin.svg`) return HTTP 200.
    - Also loaded fine under `file://` protocol (h1 present, img resolves).
 
-4. **Storage layer**: `src/lib/storage.ts` guards on `Capacitor.isNativePlatform()`
-   — on web/browser it falls back to `window.localStorage`; no server involved.
-   All persistence is client-side (localStorage / SharedPreferences via
-   @capacitor/preferences).
+4. **Storage layer**: `src/lib/storage.ts` uses `@capacitor/preferences` on
+   native and in the browser. The browser plugin stores preferences through
+   its own local storage implementation; no server is involved.
+   All persistence is client-side (Preferences / SharedPreferences).
 
 ## Open question / what to figure out next
 

@@ -1,4 +1,3 @@
-import { Capacitor } from '@capacitor/core'
 import { Preferences } from '@capacitor/preferences'
 
 export const PAUSE_SECONDS_STORAGE_KEY = 'glacier_pause_seconds'
@@ -19,41 +18,20 @@ function isServer(): boolean {
 
 export async function getItem(key: string): Promise<string | null> {
   if (isServer()) return null
-  if (Capacitor.isNativePlatform()) {
-    const { value } = await Preferences.get({ key })
-    return value ?? null
-  }
-  try {
-    return window.localStorage.getItem(key)
-  } catch {
-    return null
-  }
+  const { value } = await Preferences.get({ key })
+  return value ?? null
 }
 
 export async function setItem(key: string, value: string): Promise<void> {
   if (isServer()) return
-  if (Capacitor.isNativePlatform()) {
-    await Preferences.set({ key, value })
-    return
-  }
-  try {
-    window.localStorage.setItem(key, value)
-  } catch {
-    if (key === 'glacier_penguins_v1') {
-      throw new Error('Penguin collection could not be persisted')
-    }
-    // Other storage keys keep the existing best-effort behavior.
-  }
+  await Preferences.set({ key, value })
 }
 
 export async function setItemStrict(key: string, value: string): Promise<void> {
   if (isServer()) throw new Error('Storage is unavailable during server rendering')
-  if (Capacitor.isNativePlatform()) {
-    await Preferences.set({ key, value })
-    return
-  }
-  window.localStorage.setItem(key, value)
-  if (window.localStorage.getItem(key) !== value) {
+  await Preferences.set({ key, value })
+  const { value: storedValue } = await Preferences.get({ key })
+  if (storedValue !== value) {
     throw new Error(`Storage value for "${key}" could not be persisted`)
   }
 }
@@ -62,14 +40,8 @@ export async function clearGlacierData(): Promise<void> {
   if (isServer()) throw new Error('Storage is unavailable during server rendering')
 
   const isGlacierKey = (key: string) => key.startsWith('glacier_') || key.startsWith('glacier-')
-  if (Capacitor.isNativePlatform()) {
-    const { keys } = await Preferences.keys()
-    await Promise.all(keys.filter(isGlacierKey).map((key) => Preferences.remove({ key })))
-    return
-  }
-
-  const keys = Object.keys(window.localStorage).filter(isGlacierKey)
-  for (const key of keys) window.localStorage.removeItem(key)
+  const { keys } = await Preferences.keys()
+  await Promise.all(keys.filter(isGlacierKey).map((key) => Preferences.remove({ key })))
 }
 
 // ---------------------------------------------------------------------

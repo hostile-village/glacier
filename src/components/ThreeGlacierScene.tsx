@@ -568,20 +568,7 @@ function makePredatorBird() {
   return { root, leftWing, rightWing }
 }
 
-const LIGHT_GLACIER_THEME: SkyTheme = {
-  label: 'Day · Glacial White',
-  top: '#dff3ff',
-  middle: '#f2faff',
-  horizon: '#ffffff',
-  fog: 0xf4fbff,
-  light: 0xffffff,
-  water: 0xdaf2ff,
-  night: false,
-  sun: [4, 12, 5],
-}
-
 export function ThreeGlacierScene({
-  darkMode = false,
   penguinCount = 0,
   friendName,
   fullScreen = false,
@@ -610,8 +597,7 @@ export function ThreeGlacierScene({
   const [visitPhase, setVisitPhase] = useState<'home' | 'flying' | 'friend'>(
     friendName ? 'flying' : 'home',
   )
-  const darkTheme = useRef(getSkyTheme()).current
-  const theme = darkMode ? darkTheme : LIGHT_GLACIER_THEME
+  const theme = useRef(getSkyTheme()).current
   const exactPenguinCount = Math.max(0, Math.floor(penguinCount))
 
   useEffect(() => {
@@ -646,25 +632,17 @@ export function ThreeGlacierScene({
 
   useEffect(() => {
     const root = document.documentElement
-    const colors = darkMode
-      ? {
-          '--scene-sky-top': theme.top,
-          '--scene-sky-middle': theme.middle,
-          '--scene-horizon': theme.horizon,
-          '--scene-water': '#121932',
-          '--scene-deep-water': '#0c1225',
-        }
-      : {
-          '--scene-sky-top': theme.top,
-          '--scene-sky-middle': theme.middle,
-          '--scene-horizon': theme.horizon,
-          '--scene-water': '#ffffff',
-          '--scene-deep-water': '#ffffff',
-        }
+    const colors = {
+      '--scene-sky-top': theme.top,
+      '--scene-sky-middle': theme.middle,
+      '--scene-horizon': theme.horizon,
+      '--scene-water': '#121932',
+      '--scene-deep-water': '#0c1225',
+    }
 
     Object.entries(colors).forEach(([name, value]) => root.style.setProperty(name, value))
     return () => Object.keys(colors).forEach((name) => root.style.removeProperty(name))
-  }, [darkMode, theme])
+  }, [theme])
 
   useEffect(() => {
     const mount = mountRef.current

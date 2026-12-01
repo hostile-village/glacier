@@ -1,5 +1,6 @@
 import React from 'react'
 import type { Metadata } from 'next'
+import ClientInteractionLogger from '@/components/ClientInteractionLogger'
 import './styles.css'
 
 export const metadata: Metadata = {
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <div id="root" tabIndex={-1}>
           {children}
         </div>
+        <ClientInteractionLogger />
       </body>
     </html>
   )

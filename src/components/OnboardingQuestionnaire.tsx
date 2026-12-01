@@ -22,12 +22,14 @@ import {
   type WatcherStatus,
 } from '@/lib/capacitor'
 import AppPermissionControls from './AppPermissionControls'
+import FriendControlDialog from './FriendControlDialog'
 import {
   buildUsageSuggestions,
   formatMinutes,
   type AppUsageSuggestion,
   type CatalogApp,
 } from '@/lib/usage'
+import { submitFriendControlDisableRequest } from '@/lib/app-limit-accountability'
 import {
   DEFAULT_PAUSE_SECONDS,
   MAX_PAUSE_SECONDS,
@@ -71,6 +73,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [batteryOptimizationOffRequested, setBatteryOptimizationOffRequested] = useState(false)
   const [blockAllAppsInFocusMode, setBlockAllAppsInFocusMode] = useState(false)
   const [friendControlEnabled, setFriendControlEnabled] = useState(false)
+  const [friendControlDialog, setFriendControlDialog] = useState<'enable' | 'disable' | null>(null)
+  const [friendControlRequestState, setFriendControlRequestState] = useState<
+    'submitting' | 'submitted' | 'error' | undefined
+  >()
+  const [friendControlRequestError, setFriendControlRequestError] = useState('')
   const [watcherStatus, setWatcherStatus] = useState<WatcherStatus>({
     running: false,
     overlayPermission: false,
@@ -306,6 +313,22 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     } catch {
       setError('Your answers could not be saved. Please try again.')
       setSaving(false)
+    }
+  }
+
+  async function requestFriendControlDisable() {
+    setFriendControlRequestState('submitting')
+    setFriendControlRequestError('')
+    setError('')
+    try {
+      await submitFriendControlDisableRequest()
+      setFriendControlRequestState('submitted')
+    } catch (requestError) {
+      const message =
+        requestError instanceof Error ? requestError.message : 'The permission request failed.'
+      setFriendControlRequestError(message)
+      setError(`Friend control request could not be submitted: ${message}`)
+      setFriendControlRequestState('error')
     }
   }
 
@@ -581,18 +604,12 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                   checked={friendControlEnabled}
                   onChange={(event) => {
                     if (event.target.checked) {
-                      if (
-                        !window.confirm(
-                          'Turning on friend control means you won’t be able to turn it back off without friend permission. Continue?',
-                        )
-                      ) {
-                        return
-                      }
-                      setFriendControlEnabled(true)
+                      setFriendControlDialog('enable')
                       return
                     }
                     if (friendControlEnabled) {
-                      window.alert('You need friend permission to turn off friend control.')
+                      setFriendControlDialog('disable')
+                      void requestFriendControlDisable()
                     }
                   }}
                   type="checkbox"
@@ -891,6 +908,19 @@ export default function OnboardingQuestionnaire({ step }: Props) {
 
         {step !== 3 && <div className="mt-auto flex flex-col gap-3 pt-8">{continueButton}</div>}
       </section>
+      {friendControlDialog && (
+        <FriendControlDialog
+          mode={friendControlDialog}
+          onClose={() => setFriendControlDialog(null)}
+          onConfirmEnable={() => {
+            setFriendControlEnabled(true)
+            setFriendControlDialog(null)
+          }}
+          onRetryRequest={() => void requestFriendControlDisable()}
+          requestError={friendControlRequestError}
+          requestState={friendControlRequestState}
+        />
+      )}
     </main>
   )
 }

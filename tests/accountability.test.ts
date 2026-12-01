@@ -7,10 +7,13 @@ import {
   parsePendingLimitRequests,
   submitLimitRequest,
   submitFocusPauseRequest,
+  submitFriendControlDisableRequest,
   checkFocusPauseRequestStatus,
   checkLimitRequestStatus,
   createFocusPauseRequestMessage,
+  createFriendControlDisableRequest,
   parsePendingFocusPauseRequests,
+  MAX_SUBMISSION_ATTEMPTS,
   createTaskRewardRequest,
   parsePendingTaskRewardRequest,
   submitTaskRewardRequest,
@@ -53,6 +56,27 @@ describe('app-limit accountability', () => {
       [REQUEST.packageName]: REQUEST,
     })
     expect(parsePendingLimitRequests('not json')).toEqual({})
+    expect(
+      parsePendingLimitRequests(
+        JSON.stringify({
+          [REQUEST.packageName]: { ...REQUEST, packageName: 'com.other.app' },
+        }),
+      ),
+    ).toEqual({})
+    expect(
+      parsePendingLimitRequests(
+        JSON.stringify({
+          [REQUEST.packageName]: { ...REQUEST, targetLimit: 241 },
+        }),
+      ),
+    ).toEqual({})
+    expect(
+      parsePendingLimitRequests(
+        JSON.stringify({
+          [REQUEST.packageName]: { ...REQUEST, targetLimit: 4 },
+        }),
+      ),
+    ).toEqual({})
   })
 
   it('submits the generic JSON message field', async () => {
@@ -108,6 +132,28 @@ describe('app-limit accountability', () => {
         }),
       }),
     )
+  })
+
+  it('submits a friend-control disable request to the approval server', async () => {
+    const request = createFriendControlDisableRequest()
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await submitFriendControlDisableRequest()
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://localhost:8000',
+      expect.objectContaining({
+        method: 'POST',
+        body: JSON.stringify(request),
+      }),
+    )
+    expect(request).toEqual({
+      requestType: 'friend_control',
+      currentEnabled: true,
+      targetEnabled: false,
+      message: 'Friend control change request: Current: enabled. Requested: disabled.',
+    })
   })
 
   it('checks approval only for the exact matching Focus package and target', async () => {
@@ -181,6 +227,60 @@ describe('app-limit accountability', () => {
     await expect(checkFocusPauseRequestStatus(request)).resolves.toEqual({ status: 'pending' })
   })
 
+  it('only accepts a string status field for approval decisions', async () => {
+    const focusRequest: PendingFocusPauseRequest = {
+      packageName: REQUEST.packageName,
+      appName: 'Instagram',
+      requestType: 'focus_pause',
+      currentPauseEnabled: true,
+      targetPauseEnabled: false,
+      message: 'Focus request',
+      submittedAt: 456,
+      lastStatusError: null,
+    }
+    const taskRequest = createTaskRewardRequest('cycle-1', 'attempt-1')
+    const responseContexts = [
+      { packageName: REQUEST.packageName, targetLimit: REQUEST.targetLimit },
+      {
+        requestType: focusRequest.requestType,
+        packageName: focusRequest.packageName,
+        appName: focusRequest.appName,
+        currentPauseEnabled: focusRequest.currentPauseEnabled,
+        targetPauseEnabled: focusRequest.targetPauseEnabled,
+      },
+      {
+        requestType: taskRequest.requestType,
+        cycleId: taskRequest.cycleId,
+        attemptId: taskRequest.attemptId,
+      },
+    ]
+    const checkStatus = [
+      () => checkLimitRequestStatus(REQUEST),
+      () => checkFocusPauseRequestStatus(focusRequest),
+      () => checkTaskRewardRequestStatus(taskRequest),
+    ]
+
+    for (const responseWithoutStringStatus of [
+      { decision: 'approved' },
+      { approved: true },
+      { status: true },
+    ]) {
+      for (let index = 0; index < checkStatus.length; index += 1) {
+        vi.stubGlobal(
+          'fetch',
+          vi.fn(async () => {
+            const payload = { ...responseContexts[index], ...responseWithoutStringStatus }
+            return new Response(JSON.stringify(payload), {
+              status: 200,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          }),
+        )
+        await expect(checkStatus[index]()).resolves.toEqual({ status: 'pending' })
+      }
+    }
+  })
+
   it('matches task reward approvals by request type, cycle, and attempt', async () => {
     const request = createTaskRewardRequest('cycle-1', 'attempt-1')
     expect(parsePendingTaskRewardRequest(JSON.stringify(request))).toEqual(request)
@@ -251,6 +351,62 @@ describe('app-limit accountability', () => {
       ),
     )
     await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('requires exact app and target context before accepting an app-limit approval', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'approved',
+              requestType: 'app_limit',
+              packageName: REQUEST.packageName,
+              appName: REQUEST.appName,
+              targetLimit: REQUEST.targetLimit,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    await expect(checkLimitRequestStatus(REQUEST)).resolves.toEqual({ status: 'approved' })
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              status: 'approved',
+              requestType: 'app_limit',
+              packageName: REQUEST.packageName,
+              targetLimit: REQUEST.targetLimit,
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          ),
+      ),
+    )
+    await expect(checkLimitRequestStatus(REQUEST)).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('retries submissions five times and reports durable submission state', async () => {
+    const fetchMock = vi.fn(async () => {
+      throw new Error('offline')
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    const states: Array<{ submissionAttempts: number; lastSubmissionError: string | null }> = []
+
+    await expect(submitLimitRequest(REQUEST, (state) => states.push(state))).rejects.toMatchObject({
+      code: 'NETWORK_ERROR',
+    })
+
+    expect(fetchMock).toHaveBeenCalledTimes(MAX_SUBMISSION_ATTEMPTS)
+    expect(states).toHaveLength(MAX_SUBMISSION_ATTEMPTS * 2)
+    expect(states.at(-1)).toEqual({
+      submissionAttempts: MAX_SUBMISSION_ATTEMPTS,
+      lastSubmissionError: 'NETWORK_ERROR',
+    })
   })
 
   it('returns HTTP and network status codes instead of simulating approval', async () => {

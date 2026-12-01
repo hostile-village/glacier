@@ -22,6 +22,7 @@ import { ThreeGlacierScene } from './ThreeGlacierScene'
 import {
   DEFAULT_CURRENT_USER,
   INITIAL_FOCUS_TASKS,
+  STUDY_LENGTH_PRESETS,
   loadLocalUserState,
   saveLocalUserState,
   type FocusTask,
@@ -739,6 +740,7 @@ function FocusPage({
   onSessionChange,
   onOpenAppLimits,
   onOpenNotificationSettings,
+  onSessionLengthChange,
   sessionActive,
   sessionLengthMinutes,
   isVisible,
@@ -757,6 +759,7 @@ function FocusPage({
   onSessionChange: (active: boolean) => void
   onOpenAppLimits: () => void
   onOpenNotificationSettings: () => void
+  onSessionLengthChange: (minutes: number) => void
   sessionActive: boolean
   sessionLengthMinutes: number
   isVisible: boolean
@@ -788,6 +791,7 @@ function FocusPage({
   const remainingMinutes = Math.ceil(Math.max(0, secondsLeft) / 60)
   const completedAllSessionTasks =
     sessionTasks.length > 0 && sessionTasks.every((task) => progressedSessionTasks.has(task.id))
+  const sessionLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(sessionLengthMinutes))
   const activeFocusTasks = (isSessionActive ? sessionTasks : focusTasks).filter(
     (task) => !completedTasks.has(task.id),
   )
@@ -1260,15 +1264,40 @@ function FocusPage({
       <div className="focus-heading">
         <h2>Focus</h2>
         {!isSessionActive && (
-          <button
-            className="start-focus-button focus-page-start"
-            disabled={!rewardProgressReady}
-            onClick={startFocusSession}
-            type="button"
-          >
-            <Icon name="play" size={19} />
-            Start focus
-          </button>
+          <div className="focus-action-row">
+            <div
+              aria-label="Focus session duration"
+              className="focus-duration-control"
+              role="group"
+            >
+              <button
+                aria-label="Decrease focus duration"
+                disabled={sessionLengthIndex === 0}
+                onClick={() => onSessionLengthChange(STUDY_LENGTH_PRESETS[sessionLengthIndex - 1])}
+                type="button"
+              >
+                ‹
+              </button>
+              <span className="focus-duration-value">{sessionLengthMinutes}</span>
+              <button
+                aria-label="Increase focus duration"
+                disabled={sessionLengthIndex === STUDY_LENGTH_PRESETS.length - 1}
+                onClick={() => onSessionLengthChange(STUDY_LENGTH_PRESETS[sessionLengthIndex + 1])}
+                type="button"
+              >
+                ›
+              </button>
+            </div>
+            <button
+              className="start-focus-button focus-page-start"
+              disabled={!rewardProgressReady}
+              onClick={startFocusSession}
+              type="button"
+            >
+              <Icon name="play" size={19} />
+              Start focus
+            </button>
+          </div>
         )}
       </div>
 
@@ -1558,10 +1587,12 @@ function UsageContent({
   darkMode,
   whitelist,
   openEditorRequest,
+  onEditorRequestHandled,
 }: {
   darkMode: boolean
   whitelist: Whitelist
   openEditorRequest: number
+  onEditorRequestHandled: (request: number) => void
 }) {
   const [limitsModalOpen, setLimitsModalOpen] = useState(false)
   const [limitSearchQuery, setLimitSearchQuery] = useState('')
@@ -1612,10 +1643,10 @@ function UsageContent({
   }, [])
 
   useEffect(() => {
-    if (openEditorRequest > 0) {
-      setLimitsModalOpen(true)
-    }
-  }, [openEditorRequest])
+    if (openEditorRequest <= 0) return
+    setLimitsModalOpen(true)
+    onEditorRequestHandled(openEditorRequest)
+  }, [openEditorRequest, onEditorRequestHandled])
 
   useEffect(() => {
     if (!capNative) return
@@ -1702,15 +1733,27 @@ function UsageContent({
       message: createLimitRequestMessage(app?.label ?? packageName, currentMinutes, target),
       submittedAt: Date.now(),
       lastStatusError: null,
+      submissionAttempts: 0,
+      lastSubmissionError: null,
     }
 
-    void submitLimitRequest(request)
+    setPendingLimitRequests((previous) => {
+      const updated = { ...previous, [packageName]: request }
+      void savePendingLimitRequests(updated)
+      return updated
+    })
+
+    void submitLimitRequest(request, (submissionState) => {
+      setPendingLimitRequests((previous) => {
+        const current = previous[packageName]
+        if (!current) return previous
+        const updatedRequest = { ...current, ...submissionState }
+        const updated = { ...previous, [packageName]: updatedRequest }
+        void savePendingLimitRequests(updated)
+        return updated
+      })
+    })
       .then(() => {
-        setPendingLimitRequests((previous) => {
-          const updated = { ...previous, [packageName]: request }
-          void savePendingLimitRequests(updated)
-          return updated
-        })
         showToast('Request submitted. Pending friend approval.', 'success')
       })
       .catch((error: unknown) => {
@@ -1760,14 +1803,26 @@ function UsageContent({
       message: createFocusPauseRequestMessage(app?.label ?? packageName),
       submittedAt: Date.now(),
       lastStatusError: null,
+      submissionAttempts: 0,
+      lastSubmissionError: null,
     }
-    void submitFocusPauseRequest(request)
+    setPendingFocusPauseRequests((previous) => {
+      const updated = { ...previous, [packageName]: request }
+      void savePendingFocusPauseRequests(updated)
+      return updated
+    })
+
+    void submitFocusPauseRequest(request, (submissionState) => {
+      setPendingFocusPauseRequests((previous) => {
+        const current = previous[packageName]
+        if (!current) return previous
+        const updatedRequest = { ...current, ...submissionState }
+        const updated = { ...previous, [packageName]: updatedRequest }
+        void savePendingFocusPauseRequests(updated)
+        return updated
+      })
+    })
       .then(() => {
-        setPendingFocusPauseRequests((previous) => {
-          const updated = { ...previous, [packageName]: request }
-          void savePendingFocusPauseRequests(updated)
-          return updated
-        })
         showToast('Focus-pause disable request submitted. Pending friend approval.', 'success')
       })
       .catch((error: unknown) => {
@@ -2968,7 +3023,7 @@ export default function App({
 
     void (async () => {
       const storedState = await loadLocalUserState()
-      const storedColony = loadColonyState()
+      const storedColony = await loadColonyState()
       if (cancelled) return
       const legacyPengies = Number(await getItem('glacier-pengies'))
       const storedPengies =
@@ -3026,7 +3081,7 @@ export default function App({
         nextTaskId,
         darkMode,
       })
-      saveColonyState({
+      await saveColonyState({
         bonusPenguins: stolenPenguins,
         viewedBonusPenguins: viewedStolenPenguins,
         removedPenguinNames,
@@ -3172,6 +3227,7 @@ export default function App({
               notificationSettingsNavigationPending.current = true
               setActiveNav('Profile')
             }}
+            onSessionLengthChange={setStudyLengthMinutes}
             sessionActive={isFocusSessionActive}
             sessionLengthMinutes={studyLengthMinutes}
             isVisible={activeNav === 'Focus'}
@@ -3193,8 +3249,6 @@ export default function App({
               setActiveNav('Home')
               setOpenEditorRequest((request) => request + 1)
             }}
-            onStudyLengthChange={setStudyLengthMinutes}
-            studyLengthMinutes={studyLengthMinutes}
           />
         ) : activeNav === 'Home' ? (
           <>
@@ -3295,6 +3349,11 @@ export default function App({
               darkMode={darkMode}
               whitelist={whitelist}
               openEditorRequest={openEditorRequest}
+              onEditorRequestHandled={(request) => {
+                setOpenEditorRequest((currentRequest) =>
+                  currentRequest === request ? 0 : currentRequest,
+                )
+              }}
             />
           </>
         ) : null}

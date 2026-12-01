@@ -48,10 +48,10 @@ function PausedScreenContent() {
   const [totalSeconds, setTotalSeconds] = useState<number>(urlPauseSeconds ?? DEFAULT_PAUSE_SECONDS)
 
   useEffect(() => {
-    // The overlay WebView has no Capacitor bridge and a separate, empty
-    // localStorage, so the countdown length must come from the URL when the
-    // native watcher raised this pause (limits-plan finding 2). The storage
-    // fallback only applies to dev/preview loads without URL params.
+    // The overlay WebView has no Capacitor bridge and a separate Preferences
+    // store, so the countdown length must come from the URL when the native
+    // watcher raised this pause (limits-plan finding 2). The storage fallback
+    // only applies to dev/preview loads without URL params.
     if (urlPauseSeconds !== null) {
       setSecondsLeft(urlPauseSeconds)
       setTotalSeconds(urlPauseSeconds)
