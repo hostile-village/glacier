@@ -589,6 +589,7 @@ export function OceanSacrifice() {
               <button
                 type="button"
                 onClick={() => router.push('/')}
+                data-overlay-dismiss="decline"
                 disabled={phase === 'sinking'}
                 className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#edf6fc] px-4 py-3 text-sm font-bold text-[#17425c] transition hover:bg-[#dfeef8] active:scale-[.99] disabled:opacity-50"
               >

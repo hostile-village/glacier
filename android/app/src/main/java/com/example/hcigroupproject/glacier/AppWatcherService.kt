@@ -724,13 +724,14 @@ class AppWatcherService : Service() {
          * alone so the real flow renders over the offending app. The overlay
          * is dismissed at the terminal points of the flow, reporting the
          * user's decision to the service:
-         *  - "continue" — the penalty page's "Continue" button (a plain
-         *    button, no href, so it cannot be caught as a link): penalty
+         *  - "continue" — the penalty page's "Continue" button: penalty
          *    accepted, the app earns its full quiet window.
          *  - "decline" — a click on any link that leaves /paused/ (confirm's
          *    "NO" → "/") or arriving on /paused/home (the "NO, don't use the
          *    app" outcome; that page has no exit, so leaving it up would
-         *    trap the user under the overlay): no credit granted.
+         *    trap the user under the overlay), or the confirm page's "Close
+         *    App" button: no credit granted. Other buttons are handled by
+         *    the page, including "Yes, Proceed" and its sacrifice animation.
          */
         private const val OVERLAY_SCRIPT =
             "(function(){if(window.location.pathname.indexOf('/paused/home')!==-1)" +
@@ -740,7 +741,9 @@ class AppWatcherService : Service() {
                 "if(!el)return;" +
                 "if(el.tagName==='A'){var u=new URL(el.href,window.location.href);" +
                 "if(u.pathname.indexOf('/paused/')!==0){ev.preventDefault();ev.stopPropagation();window.AndroidOverlay.dismiss('decline');}" +
-                "}else{ev.preventDefault();ev.stopPropagation();window.AndroidOverlay.dismiss('continue');}" +
+                "}else{var outcome=el.getAttribute('data-overlay-dismiss');" +
+                "if(outcome!=='continue'&&outcome!=='decline')return;" +
+                "ev.preventDefault();ev.stopPropagation();window.AndroidOverlay.dismiss(outcome);}" +
                 "},true);})();"
 
         @Volatile

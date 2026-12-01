@@ -35,6 +35,7 @@ export default function PausePenaltyPage() {
         </p>
         <button
           onClick={() => window.location.replace('/')}
+          data-overlay-dismiss="continue"
           className="mt-8 w-full rounded-2xl bg-cyan-400 px-5 py-3.5 font-[Manrope] text-sm font-extrabold text-slate-950 shadow-lg transition hover:bg-cyan-300 active:scale-[0.98]"
           type="button"
         >
