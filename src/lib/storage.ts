@@ -5,6 +5,13 @@ export const PAUSE_SECONDS_STORAGE_KEY = 'glacier_pause_seconds'
 export const DEFAULT_PAUSE_SECONDS = 20
 export const MIN_PAUSE_SECONDS = 5
 export const MAX_PAUSE_SECONDS = 300
+export const PAUSE_SECONDS_STEP = 5
+
+export function normalizePauseSeconds(seconds: number): number {
+  if (!Number.isFinite(seconds)) return DEFAULT_PAUSE_SECONDS
+  const steppedSeconds = Math.ceil(seconds / PAUSE_SECONDS_STEP) * PAUSE_SECONDS_STEP
+  return Math.min(MAX_PAUSE_SECONDS, Math.max(MIN_PAUSE_SECONDS, steppedSeconds))
+}
 
 function isServer(): boolean {
   return typeof window === 'undefined'

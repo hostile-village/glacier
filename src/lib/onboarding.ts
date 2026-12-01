@@ -6,6 +6,7 @@ export const ONBOARDING_ANSWERS_STORAGE_KEY = 'glacier_onboarding_answers_v1'
 export type OnboardingAnswers = {
   batteryOptimizationOffRequested: boolean
   blockAllAppsInFocusMode: boolean
+  friendControlEnabled: boolean
 }
 
 export async function hasCompletedOnboarding(): Promise<boolean> {
@@ -22,6 +23,7 @@ export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
     return {
       batteryOptimizationOffRequested: false,
       blockAllAppsInFocusMode: false,
+      friendControlEnabled: false,
     }
   }
 
@@ -31,6 +33,7 @@ export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
       return {
         batteryOptimizationOffRequested: false,
         blockAllAppsInFocusMode: false,
+        friendControlEnabled: false,
       }
     }
     return {
@@ -43,11 +46,16 @@ export async function loadOnboardingAnswers(): Promise<OnboardingAnswers> {
         'blockAllAppsInFocusMode' in parsed && typeof parsed.blockAllAppsInFocusMode === 'boolean'
           ? parsed.blockAllAppsInFocusMode
           : false,
+      friendControlEnabled:
+        'friendControlEnabled' in parsed && typeof parsed.friendControlEnabled === 'boolean'
+          ? parsed.friendControlEnabled
+          : false,
     }
   } catch {
     return {
       batteryOptimizationOffRequested: false,
       blockAllAppsInFocusMode: false,
+      friendControlEnabled: false,
     }
   }
 }

@@ -526,7 +526,7 @@ function YoinkFriendPage({
           <p className="mt-2 max-w-xl text-sm text-[var(--muted)]">
             {step === 'glacier'
               ? 'The bird has landed. Explore the glacier and choose your target.'
-              : 'Review a friend’s progress or select them to continue.'}
+              : 'test feature - not linked to real users'}
           </p>
         </div>
         <span className="rounded-full bg-[#fff0d8] px-4 py-2 text-xs font-extrabold text-[#9a641b]">
@@ -1639,7 +1639,7 @@ function UsageContent({
     })
   }
 
-  const applyAppLimit = (packageName: string, nextMinutes: number | null) => {
+  const applyAppLimit = async (packageName: string, nextMinutes: number | null) => {
     if (pendingLimitRequests[packageName]) return
     const currentMinutes = appLimits[packageName] ?? null
     const next = {
@@ -1649,6 +1649,23 @@ function UsageContent({
     const target = next[packageName]
 
     if (!isWeakenedLimit(currentMinutes, target)) {
+      setAppLimits(next)
+      void saveAppLimits(next)
+      return
+    }
+
+    let friendControlEnabled: boolean
+    try {
+      friendControlEnabled = (await loadOnboardingAnswers()).friendControlEnabled
+    } catch (error) {
+      showToast(
+        `Could not check friend-control settings: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+        'error',
+      )
+      return
+    }
+
+    if (!friendControlEnabled) {
       setAppLimits(next)
       void saveAppLimits(next)
       return
@@ -1672,7 +1689,7 @@ function UsageContent({
           void savePendingLimitRequests(updated)
           return updated
         })
-        showToast('Request submitted. Pending admin approval.', 'success')
+        showToast('Request submitted. Pending friend approval.', 'success')
       })
       .catch((error: unknown) => {
         if (error instanceof LimitRequestError) {
@@ -1683,7 +1700,7 @@ function UsageContent({
       })
   }
 
-  const updateFocusPause = (packageName: string, enabled: boolean) => {
+  const updateFocusPause = async (packageName: string, enabled: boolean) => {
     if (pendingFocusPauseRequests[packageName]) return
     if (enabled) {
       const next = { ...focusPauseApps, [packageName]: true }
@@ -1692,6 +1709,24 @@ function UsageContent({
       return
     }
     if (!focusPauseApps[packageName]) return
+
+    let friendControlEnabled: boolean
+    try {
+      friendControlEnabled = (await loadOnboardingAnswers()).friendControlEnabled
+    } catch (error) {
+      showToast(
+        `Could not check friend-control settings: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+        'error',
+      )
+      return
+    }
+
+    if (!friendControlEnabled) {
+      const next = { ...focusPauseApps, [packageName]: false }
+      setFocusPauseApps(next)
+      void saveFocusPauseApps(next)
+      return
+    }
 
     const app = catalog.find((item) => item.packageName === packageName)
     const request: PendingFocusPauseRequest = {
@@ -1711,7 +1746,7 @@ function UsageContent({
           void savePendingFocusPauseRequests(updated)
           return updated
         })
-        showToast('Focus-pause disable request submitted. Pending approval.', 'success')
+        showToast('Focus-pause disable request submitted. Pending friend approval.', 'success')
       })
       .catch((error: unknown) => {
         if (error instanceof LimitRequestError) {
@@ -2094,7 +2129,7 @@ function UsageContent({
                   </h2>
                   <p className="mt-1 break-words text-xs text-[var(--muted)]">
                     {selectedLimitApp
-                      ? 'Adjust this app’s daily limit, then confirm below. Raising or removing it later requires permission from a friend outside Glacier.'
+                      ? 'Adjust this app’s daily limit, then confirm below. If friend control is enabled, raising or removing it requires friend approval.'
                       : 'Search and pick an app to edit its daily limit.'}
                   </p>
                 </div>
@@ -2146,7 +2181,7 @@ function UsageContent({
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
                                 <span className="font-[Manrope] text-sm font-extrabold">
-                                  Waiting for admin approval
+                                  Waiting for friend approval
                                 </span>
                                 <p className="mt-1 text-xs leading-5 text-[var(--muted)]">
                                   Current: {formatLimitTarget(pending.currentLimit)} · Requested:{' '}
@@ -2236,7 +2271,7 @@ function UsageContent({
                                       checked={focusEnabled}
                                       disabled={Boolean(focusPending)}
                                       onChange={(event) =>
-                                        updateFocusPause(
+                                        void updateFocusPause(
                                           selectedLimitApp.packageName,
                                           event.target.checked,
                                         )
@@ -2250,7 +2285,7 @@ function UsageContent({
                                   {focusPending && (
                                     <div className="grid gap-2 rounded-xl border border-amber-300/70 bg-amber-50 px-3 py-3 text-[11px]">
                                       <span className="font-extrabold text-amber-800">
-                                        Waiting for admin approval to disable
+                                        Waiting for friend approval to disable
                                       </span>
                                       {focusPending.lastStatusError && (
                                         <p className="text-red-700">
@@ -2308,8 +2343,8 @@ function UsageContent({
 
                           {isLimited && (
                             <p className="rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs leading-5 text-amber-950">
-                              Are you sure you want to set this limit? To raise or remove it later,
-                              you’ll need permission from a friend outside Glacier.
+                              If friend control is enabled, raising or removing this limit later
+                              requires friend approval.
                             </p>
                           )}
 
@@ -2689,7 +2724,6 @@ export default function App({
   const hasLoadedLocalState = useRef(false)
   const [activeNav, setActiveNav] = useState('Home')
   const [challengeStarted, setChallengeStarted] = useState(false)
-  const [yoinkUnlocked, setYoinkUnlocked] = useState(false)
   const [stolenPenguins, setStolenPenguins] = useState(0)
   const [returnFogVisible, setReturnFogVisible] = useState(false)
   const [returnFogClearing, setReturnFogClearing] = useState(false)
@@ -3142,30 +3176,16 @@ export default function App({
                 <Icon name="chevron" size={15} />
               </button>
 
-              <div className={`quick-card !gap-0 !p-0${yoinkUnlocked ? '' : ' grayscale-[.35]'}`}>
+              <div className="quick-card !gap-0 !p-0">
                 <button
-                  aria-label={`${yoinkUnlocked ? 'Lock' : 'Unlock'} Yoink a Friend`}
-                  aria-pressed={yoinkUnlocked}
-                  className={`quick-icon m-3 mr-0 shrink-0 transition hover:scale-105 ${
-                    yoinkUnlocked ? '' : 'opacity-60'
-                  }`}
-                  onClick={() => setYoinkUnlocked((current) => !current)}
-                  title={`${yoinkUnlocked ? 'Lock' : 'Unlock'} Yoink a Friend`}
-                  type="button"
-                >
-                  <Icon name={yoinkUnlocked ? 'checkmark' : 'lock'} size={25} />
-                </button>
-                <button
-                  className={`flex min-w-0 flex-1 items-center gap-3 px-3 py-4 text-left ${
-                    yoinkUnlocked ? '' : 'opacity-60'
-                  }`}
-                  disabled={!yoinkUnlocked}
+                  aria-label="Open Yoink a Friend test feature"
+                  className="flex min-w-0 flex-1 items-center gap-3 px-4 py-4 text-left"
                   onClick={() => setActiveNav('Yoink a Friend')}
                   type="button"
                 >
                   <span className="min-w-0 flex-1">
                     <strong>Yoink a Friend</strong>
-                    <small>Penguin steal · {yoinkUnlocked ? 'Unlocked' : 'Locked'}</small>
+                    <small>test feature - not linked to real users</small>
                   </span>
                   <Icon name="chevron" size={15} />
                 </button>

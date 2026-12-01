@@ -266,10 +266,26 @@ body .fixed.inset-0 {
 }
 .friend-glacier-scene::after {
   background:
-    radial-gradient(circle at top left, color-mix(in srgb, var(--scene-water) 40%, transparent) 0, transparent 13%),
-    radial-gradient(circle at top right, color-mix(in srgb, var(--scene-water) 40%, transparent) 0, transparent 13%),
-    radial-gradient(circle at bottom left, color-mix(in srgb, var(--scene-water) 34%, transparent) 0, transparent 13%),
-    radial-gradient(circle at bottom right, color-mix(in srgb, var(--scene-water) 34%, transparent) 0, transparent 13%);
+    radial-gradient(
+      circle at top left,
+      color-mix(in srgb, var(--scene-water) 40%, transparent) 0,
+      transparent 13%
+    ),
+    radial-gradient(
+      circle at top right,
+      color-mix(in srgb, var(--scene-water) 40%, transparent) 0,
+      transparent 13%
+    ),
+    radial-gradient(
+      circle at bottom left,
+      color-mix(in srgb, var(--scene-water) 34%, transparent) 0,
+      transparent 13%
+    ),
+    radial-gradient(
+      circle at bottom right,
+      color-mix(in srgb, var(--scene-water) 34%, transparent) 0,
+      transparent 13%
+    );
 }
 .penguin-ice-shadow {
   position: absolute;

@@ -29,14 +29,16 @@ describe('onboarding storage', () => {
     await saveOnboardingAnswers({
       batteryOptimizationOffRequested: true,
       blockAllAppsInFocusMode: true,
+      friendControlEnabled: true,
     })
 
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: true,
       blockAllAppsInFocusMode: true,
+      friendControlEnabled: true,
     })
     expect(store.get(ONBOARDING_ANSWERS_STORAGE_KEY)).toBe(
-      '{"batteryOptimizationOffRequested":true,"blockAllAppsInFocusMode":true}',
+      '{"batteryOptimizationOffRequested":true,"blockAllAppsInFocusMode":true,"friendControlEnabled":true}',
     )
   })
 
@@ -45,6 +47,7 @@ describe('onboarding storage', () => {
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: false,
       blockAllAppsInFocusMode: false,
+      friendControlEnabled: false,
     })
   })
 
@@ -56,6 +59,17 @@ describe('onboarding storage', () => {
     await expect(loadOnboardingAnswers()).resolves.toEqual({
       batteryOptimizationOffRequested: true,
       blockAllAppsInFocusMode: false,
+      friendControlEnabled: false,
+    })
+  })
+
+  it('defaults friend control off for existing saved answers', async () => {
+    store.set(ONBOARDING_ANSWERS_STORAGE_KEY, '{"batteryOptimizationOffRequested":true}')
+
+    await expect(loadOnboardingAnswers()).resolves.toEqual({
+      batteryOptimizationOffRequested: true,
+      blockAllAppsInFocusMode: false,
+      friendControlEnabled: false,
     })
   })
 

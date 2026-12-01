@@ -36,9 +36,11 @@ import {
   DEFAULT_PAUSE_SECONDS,
   MAX_PAUSE_SECONDS,
   MIN_PAUSE_SECONDS,
+  PAUSE_SECONDS_STEP,
   PAUSE_SECONDS_STORAGE_KEY,
   getItem,
   loadAppLimits,
+  normalizePauseSeconds,
   saveAppLimitsStrict,
   setItemStrict,
   type AppLimits,
@@ -63,6 +65,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     DEFAULT_LOCAL_USER_STATE.studyLengthMinutes,
   )
   const [pauseSeconds, setPauseSeconds] = useState(DEFAULT_PAUSE_SECONDS)
+  const [savedPauseSeconds, setSavedPauseSeconds] = useState(DEFAULT_PAUSE_SECONDS)
   const [newTaskTitle, setNewTaskTitle] = useState('')
   const [nextTaskId, setNextTaskId] = useState(1)
   const [editingTaskId, setEditingTaskId] = useState<number | null>(null)
@@ -71,6 +74,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [editingTaskDueDate, setEditingTaskDueDate] = useState('')
   const [batteryOptimizationOffRequested, setBatteryOptimizationOffRequested] = useState(false)
   const [blockAllAppsInFocusMode, setBlockAllAppsInFocusMode] = useState(false)
+  const [friendControlEnabled, setFriendControlEnabled] = useState(false)
   const [batteryOptimizationExempt, setBatteryOptimizationExempt] = useState(false)
   const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false)
   const [usageAccessGranted, setUsageAccessGranted] = useState(false)
@@ -85,6 +89,8 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [loadFailed, setLoadFailed] = useState(false)
   const [usageAccessUnavailable, setUsageAccessUnavailable] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [savingCountdown, setSavingCountdown] = useState(false)
+  const [confirmingCountdownSave, setConfirmingCountdownSave] = useState(false)
   const [error, setError] = useState('')
   const native = Capacitor.isNativePlatform()
   const watcherPermissionsGranted = overlayPermissionGranted && usageAccessGranted
@@ -113,6 +119,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         setLimits(savedLimits)
         setBatteryOptimizationOffRequested(answers.batteryOptimizationOffRequested)
         setBlockAllAppsInFocusMode(answers.blockAllAppsInFocusMode)
+        setFriendControlEnabled(answers.friendControlEnabled)
         if (step === 1) {
           const status = await getWatcherStatus()
           if (active) {
@@ -167,7 +174,9 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           if (savedPauseSeconds) {
             const parsed = Number.parseInt(savedPauseSeconds, 10)
             if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
-              setPauseSeconds(parsed)
+              const normalized = normalizePauseSeconds(parsed)
+              setPauseSeconds(normalized)
+              setSavedPauseSeconds(normalized)
             }
           }
         }
@@ -403,16 +412,34 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         focusTasks,
         nextTaskId: Math.max(localState.nextTaskId, nextTaskId),
       })
-      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(pauseSeconds))
+      const countdownToSave =
+        friendControlEnabled && pauseSeconds > savedPauseSeconds ? savedPauseSeconds : pauseSeconds
+      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(countdownToSave))
       await saveOnboardingAnswers({
         batteryOptimizationOffRequested,
         blockAllAppsInFocusMode,
+        friendControlEnabled,
       })
       await markOnboardingCompleted()
       router.replace('/')
     } catch {
       setError('Your answers could not be saved. Please try again.')
       setSaving(false)
+    }
+  }
+
+  async function saveCountdown() {
+    if (!friendControlEnabled || pauseSeconds <= savedPauseSeconds) return
+    setSavingCountdown(true)
+    setError('')
+    try {
+      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(pauseSeconds))
+      setSavedPauseSeconds(pauseSeconds)
+      setConfirmingCountdownSave(false)
+    } catch {
+      setError('Your countdown duration could not be saved. Please try again.')
+    } finally {
+      setSavingCountdown(false)
     }
   }
 
@@ -746,12 +773,13 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 </button>
               </div>
             ) : null}
-            {Object.values(limits).some((limit) => typeof limit === 'number') && (
-              <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
-                To raise or remove a limit later, you’ll need permission from a friend outside
-                Glacier. Review your choices before continuing.
-              </p>
-            )}
+            {friendControlEnabled &&
+              Object.values(limits).some((limit) => typeof limit === 'number') && (
+                <p className="rounded-2xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950">
+                  To raise or remove a limit later, you’ll need permission from a friend outside
+                  Glacier. Review your choices before continuing.
+                </p>
+              )}
             {step === 3 && apps.length > 0 && (
               <input
                 aria-label="Search apps"
@@ -885,6 +913,39 @@ export default function OnboardingQuestionnaire({ step }: Props) {
               </div>
             </fieldset>
             <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">Friend control</legend>
+              <label className="flex items-start gap-3 text-sm font-semibold text-slate-700">
+                <input
+                  checked={friendControlEnabled}
+                  onChange={(event) => {
+                    if (event.target.checked) {
+                      if (
+                        !window.confirm(
+                          'Turning on friend control means you won’t be able to turn it back off without friend permission. Continue?',
+                        )
+                      ) {
+                        return
+                      }
+                      setFriendControlEnabled(true)
+                      return
+                    }
+                    if (friendControlEnabled) {
+                      window.alert('You need friend permission to turn off friend control.')
+                    }
+                  }}
+                  type="checkbox"
+                />
+                <span>
+                  <strong className="block">Require friend approval to relax restrictions</strong>
+                  <small className="mt-1 block text-xs font-normal text-slate-500">
+                    When enabled, requests to raise or remove app limits or disable focus pauses are
+                    sent for friend approval. This setting can’t be turned off without friend
+                    permission.
+                  </small>
+                </span>
+              </label>
+            </fieldset>
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
               <legend className="px-1 text-xs font-bold text-slate-600">Study preferences</legend>
               <div className="space-y-3">
                 <div className="flex items-center justify-between gap-3">
@@ -934,8 +995,16 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                     <button
                       aria-label="Decrease Pause Seconds"
                       className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
-                      disabled={pauseSeconds <= MIN_PAUSE_SECONDS}
-                      onClick={() => setPauseSeconds(Math.max(MIN_PAUSE_SECONDS, pauseSeconds - 5))}
+                      disabled={
+                        pauseSeconds <= MIN_PAUSE_SECONDS ||
+                        (friendControlEnabled && pauseSeconds <= savedPauseSeconds) ||
+                        savingCountdown
+                      }
+                      onClick={() =>
+                        setPauseSeconds(
+                          Math.max(MIN_PAUSE_SECONDS, pauseSeconds - PAUSE_SECONDS_STEP),
+                        )
+                      }
                       type="button"
                     >
                       ‹
@@ -949,14 +1018,63 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                     <button
                       aria-label="Increase Pause Seconds"
                       className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
-                      disabled={pauseSeconds >= MAX_PAUSE_SECONDS}
-                      onClick={() => setPauseSeconds(Math.min(MAX_PAUSE_SECONDS, pauseSeconds + 5))}
+                      disabled={
+                        pauseSeconds >= MAX_PAUSE_SECONDS ||
+                        savingCountdown ||
+                        confirmingCountdownSave
+                      }
+                      onClick={() =>
+                        setPauseSeconds(
+                          Math.min(MAX_PAUSE_SECONDS, pauseSeconds + PAUSE_SECONDS_STEP),
+                        )
+                      }
                       type="button"
                     >
                       ›
                     </button>
                   </span>
                 </div>
+                {friendControlEnabled &&
+                  pauseSeconds > savedPauseSeconds &&
+                  (confirmingCountdownSave ? (
+                    <div
+                      aria-label="Confirm countdown change"
+                      aria-modal="true"
+                      className="grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+                      role="alertdialog"
+                    >
+                      <p className="text-sm font-semibold text-amber-950">
+                        Are you sure? You won&apos;t be able to reverse this without friend
+                        permission.
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          className="rounded-lg bg-[#123f50] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                          disabled={savingCountdown}
+                          onClick={() => void saveCountdown()}
+                          type="button"
+                        >
+                          {savingCountdown ? 'Saving…' : 'Yes'}
+                        </button>
+                        <button
+                          className="rounded-lg border border-slate-300 px-4 py-2 text-xs font-bold text-slate-700"
+                          disabled={savingCountdown}
+                          onClick={() => setConfirmingCountdownSave(false)}
+                          type="button"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <button
+                      className="w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white disabled:opacity-50"
+                      onClick={() => setConfirmingCountdownSave(true)}
+                      type="button"
+                    >
+                      Save
+                    </button>
+                  ))}
               </div>
             </fieldset>
 

@@ -3,15 +3,19 @@
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { SocialData, SocialUser } from '@/lib/social-types'
+import { loadOnboardingAnswers, saveOnboardingAnswers } from '@/lib/onboarding'
 import { STUDY_LENGTH_PRESETS } from '@/lib/local-profile'
 import {
   DEFAULT_PAUSE_SECONDS,
   MAX_PAUSE_SECONDS,
   MIN_PAUSE_SECONDS,
+  PAUSE_SECONDS_STEP,
   PAUSE_SECONDS_STORAGE_KEY,
   clearGlacierData,
   getItem,
+  normalizePauseSeconds,
   setItem,
+  setItemStrict,
 } from '@/lib/storage'
 
 const avatarColors: Record<string, string> = {
@@ -110,16 +114,39 @@ export function SettingsPage({
 }) {
   const [message, setMessage] = useState('')
   const [pauseSeconds, setPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
+  const [draftPauseSeconds, setDraftPauseSeconds] = useState<number>(DEFAULT_PAUSE_SECONDS)
+  const [friendControlEnabled, setFriendControlEnabled] = useState(false)
+  const [friendControlSaving, setFriendControlSaving] = useState(false)
+  const [savingPauseSeconds, setSavingPauseSeconds] = useState(false)
+  const [confirmingPauseSeconds, setConfirmingPauseSeconds] = useState(false)
+  const [settingsReady, setSettingsReady] = useState(false)
   const [clearingData, setClearingData] = useState(false)
 
   useEffect(() => {
     let cancelled = false
     void (async () => {
-      const saved = await getItem(PAUSE_SECONDS_STORAGE_KEY)
-      if (cancelled || !saved) return
-      const parsed = Number.parseInt(saved, 10)
-      if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
-        setPauseSeconds(parsed)
+      try {
+        const [saved, answers] = await Promise.all([
+          getItem(PAUSE_SECONDS_STORAGE_KEY),
+          loadOnboardingAnswers(),
+        ])
+        if (cancelled) return
+        setFriendControlEnabled(answers.friendControlEnabled)
+        if (saved) {
+          const parsed = Number.parseInt(saved, 10)
+          if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
+            const normalized = normalizePauseSeconds(parsed)
+            setPauseSeconds(normalized)
+            setDraftPauseSeconds(normalized)
+          }
+        }
+        setSettingsReady(true)
+      } catch (error) {
+        if (!cancelled) {
+          setMessage(
+            `Settings could not be loaded: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
       }
     })()
     return () => {
@@ -128,10 +155,61 @@ export function SettingsPage({
   }, [])
 
   const updatePauseSeconds = (next: number) => {
-    const clamped = Math.max(MIN_PAUSE_SECONDS, Math.min(MAX_PAUSE_SECONDS, next))
-    if (clamped < pauseSeconds) return
-    setPauseSeconds(clamped)
-    void setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
+    const clamped = normalizePauseSeconds(next)
+    if (clamped < draftPauseSeconds) return
+    setDraftPauseSeconds(clamped)
+    if (!friendControlEnabled) {
+      setPauseSeconds(clamped)
+      void setItem(PAUSE_SECONDS_STORAGE_KEY, String(clamped))
+    }
+  }
+
+  const changeFriendControl = async (enabled: boolean) => {
+    if (!enabled) {
+      if (friendControlEnabled) {
+        setMessage('You need friend permission to turn off friend control.')
+      }
+      return
+    }
+    if (
+      friendControlEnabled ||
+      !window.confirm(
+        'Turning on friend control means you won’t be able to turn it back off without friend permission. Continue?',
+      )
+    ) {
+      return
+    }
+
+    setFriendControlSaving(true)
+    setMessage('')
+    try {
+      const answers = await loadOnboardingAnswers()
+      await saveOnboardingAnswers({ ...answers, friendControlEnabled: true })
+      setFriendControlEnabled(true)
+    } catch (error) {
+      setMessage(
+        `Friend control could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+      )
+    } finally {
+      setFriendControlSaving(false)
+    }
+  }
+
+  const saveCountdown = async () => {
+    if (draftPauseSeconds <= pauseSeconds) return
+    setSavingPauseSeconds(true)
+    setMessage('')
+    try {
+      await setItemStrict(PAUSE_SECONDS_STORAGE_KEY, String(draftPauseSeconds))
+      setPauseSeconds(draftPauseSeconds)
+      setConfirmingPauseSeconds(false)
+    } catch (error) {
+      setMessage(
+        `Countdown duration could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+      )
+    } finally {
+      setSavingPauseSeconds(false)
+    }
   }
 
   const studyLengthIndex = Math.max(0, STUDY_LENGTH_PRESETS.indexOf(studyLengthMinutes))
@@ -310,6 +388,22 @@ export function SettingsPage({
             </div>
             <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
               <span>
+                <strong className="block text-[11px]">Friend-controlled restrictions</strong>
+                <small className="mt-1 block text-[9px] text-[var(--muted)]">
+                  Require friend approval to raise or remove app limits or disable focus pauses.
+                  This can’t be turned off without friend permission.
+                </small>
+              </span>
+              <input
+                aria-label="Require friend approval to relax restrictions"
+                checked={friendControlEnabled}
+                disabled={!settingsReady || friendControlSaving}
+                onChange={(event) => void changeFriendControl(event.target.checked)}
+                type="checkbox"
+              />
+            </label>
+            <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
+              <span>
                 <strong className="block text-[11px]">Focus period time</strong>
                 <small className="mt-1 block text-[9px] text-[var(--muted)]">
                   Minutes per focus session
@@ -354,22 +448,27 @@ export function SettingsPage({
                   aria-label="Decrease Pause Seconds"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
                   disabled
-                  onClick={() => updatePauseSeconds(pauseSeconds - 5)}
+                  onClick={() => updatePauseSeconds(draftPauseSeconds - PAUSE_SECONDS_STEP)}
                   type="button"
                 >
                   ‹
                 </button>
                 <strong
-                  aria-label={`${pauseSeconds} seconds`}
+                  aria-label={`${draftPauseSeconds} seconds`}
                   className="min-w-12 text-center text-xs"
                 >
-                  {pauseSeconds}s
+                  {draftPauseSeconds}s
                 </strong>
                 <button
                   aria-label="Increase Pause Seconds"
                   className="grid size-8 place-items-center text-base font-bold text-[var(--muted)] disabled:opacity-35"
-                  disabled={pauseSeconds >= MAX_PAUSE_SECONDS}
-                  onClick={() => updatePauseSeconds(pauseSeconds + 5)}
+                  disabled={
+                    !settingsReady ||
+                    draftPauseSeconds >= MAX_PAUSE_SECONDS ||
+                    savingPauseSeconds ||
+                    confirmingPauseSeconds
+                  }
+                  onClick={() => updatePauseSeconds(draftPauseSeconds + PAUSE_SECONDS_STEP)}
                   type="button"
                 >
                   ›
@@ -378,6 +477,48 @@ export function SettingsPage({
               <small className="col-span-2 text-[9px] text-[var(--muted)]">
                 The timer can only be shortened during onboarding.
               </small>
+              {friendControlEnabled &&
+                draftPauseSeconds > pauseSeconds &&
+                (confirmingPauseSeconds ? (
+                  <div
+                    aria-label="Confirm countdown change"
+                    aria-modal="true"
+                    className="col-span-2 grid gap-3 rounded-xl border border-amber-300 bg-amber-50 p-4"
+                    role="alertdialog"
+                  >
+                    <p className="text-xs font-semibold text-amber-950">
+                      Are you sure? You won&apos;t be able to reverse this without friend
+                      permission.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        className="rounded-lg bg-[#123f50] px-4 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                        disabled={savingPauseSeconds}
+                        onClick={() => void saveCountdown()}
+                        type="button"
+                      >
+                        {savingPauseSeconds ? 'Saving…' : 'Yes'}
+                      </button>
+                      <button
+                        className="rounded-lg border border-[var(--line)] px-4 py-2 text-xs font-bold text-[var(--ink)]"
+                        disabled={savingPauseSeconds}
+                        onClick={() => setConfirmingPauseSeconds(false)}
+                        type="button"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <button
+                    className="col-span-2 rounded-lg bg-[#123f50] px-3 py-2 text-xs font-extrabold text-white disabled:opacity-50"
+                    disabled={savingPauseSeconds}
+                    onClick={() => setConfirmingPauseSeconds(true)}
+                    type="button"
+                  >
+                    Save
+                  </button>
+                ))}
             </label>
             <button
               className="rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3 text-left text-xs font-bold text-[var(--blue-dark)] hover:opacity-80"
