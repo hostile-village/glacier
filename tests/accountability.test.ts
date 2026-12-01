@@ -165,6 +165,28 @@ describe('app-limit accountability', () => {
     })
   })
 
+  it('surfaces the approval server validation error for friend-control requests', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({ error: 'friend_control requests must change true to false' }),
+            {
+              status: 400,
+              headers: { 'Content-Type': 'application/json' },
+            },
+          ),
+      ),
+    )
+
+    await expect(submitFriendControlDisableRequest()).rejects.toMatchObject({
+      code: 'HTTP 400',
+      message:
+        'The approval server returned HTTP 400. friend_control requests must change true to false',
+    })
+  })
+
   it('checks approval only for the exact matching Focus package and target', async () => {
     const request: PendingFocusPauseRequest = {
       packageName: REQUEST.packageName,

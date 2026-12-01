@@ -380,7 +380,21 @@ async function postApprovalRequest(payload: object): Promise<void> {
   }
   if (!response.ok) {
     const code = httpErrorCode(response)
-    throw new LimitRequestError(code, `The approval server returned ${code}.`)
+    let detail = ''
+    try {
+      const errorPayload: unknown = await response.json()
+      if (
+        typeof errorPayload === 'object' &&
+        errorPayload !== null &&
+        'error' in errorPayload &&
+        typeof errorPayload.error === 'string'
+      ) {
+        detail = ` ${errorPayload.error}`
+      }
+    } catch {
+      // Non-JSON error responses retain the HTTP status as the diagnostic.
+    }
+    throw new LimitRequestError(code, `The approval server returned ${code}.${detail}`)
   }
 
   let acknowledgement: unknown
@@ -632,6 +646,16 @@ export async function savePendingTaskRewardRequest(
   request: PendingTaskRewardRequest | null,
 ): Promise<void> {
   await setItem(TASK_REWARD_REQUEST_STORAGE_KEY, request === null ? '' : JSON.stringify(request))
+}
+
+export async function clearPendingAccountabilityRequests(): Promise<void> {
+  const taskRewardRequest = await loadPendingTaskRewardRequest()
+  await Promise.all([
+    savePendingLimitRequests({}),
+    savePendingFocusPauseRequests({}),
+    savePendingPauseCountdownRequest(null),
+    ...(taskRewardRequest?.status === 'pending' ? [savePendingTaskRewardRequest(null)] : []),
+  ])
 }
 
 export async function submitTaskRewardRequest(
