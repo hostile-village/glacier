@@ -25,3 +25,4 @@ test-output/20261130-005038/
 *.png
 admin.py
 
+__pycache__/admin.cpython-314.pyc
