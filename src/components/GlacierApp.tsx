@@ -12,6 +12,7 @@ import {
 import { createPortal } from 'react-dom'
 import Image from 'next/image'
 import { SettingsPage, WeeklyLeaderboard } from './SettingsPage'
+import { ColonyViewer } from './ColonyViewer'
 import { IcebergFullscreen, MY_PENGUIN_COLLECTION } from './IcebergFullscreen'
 import { NotificationsPopover, type AppNotification } from './NotificationsPopover'
 import { ThreeGlacierScene } from './ThreeGlacierScene'
@@ -22,6 +23,7 @@ import {
   saveLocalUserState,
   type FocusTask,
 } from '@/lib/local-profile'
+import { loadColonyState, saveColonyState } from '@/lib/colony-state'
 import type { FriendView, SocialData, SocialUser } from '@/lib/social-types'
 
 type IconName =
@@ -50,6 +52,7 @@ type IconName =
   | 'moon'
   | 'sun'
   | 'list'
+  | 'penguin'
 
 function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, ReactNode> = {
@@ -162,6 +165,13 @@ function Icon({ name, size = 24 }: { name: IconName; size?: number }) {
       </>
     ),
     list: <path d="M5 6h14M5 12h14M5 18h14" />,
+    penguin: (
+      <>
+        <path d="M12 3c-3.7 0-6 3.6-6 8.4C6 17.1 8.3 21 12 21s6-3.9 6-9.6C18 6.6 15.7 3 12 3Z" />
+        <path d="M12 8.5c-2.2 0-3.7 2.8-3.7 6.2 0 2.7 1.5 5.1 3.7 5.1s3.7-2.4 3.7-5.1c0-3.4-1.5-6.2-3.7-6.2Z" />
+        <path d="m10.7 8.7 1.3 1 1.3-1M8.5 20.2 6.8 22M15.5 20.2l1.7 1.8" />
+      </>
+    ),
   }
 
   return (
@@ -1968,10 +1978,13 @@ export default function App({
   const [rewardsOpen, setRewardsOpen] = useState(false)
   const [yoinkUnlocked, setYoinkUnlocked] = useState(false)
   const [stolenPenguins, setStolenPenguins] = useState(0)
+  const [viewedStolenPenguins, setViewedStolenPenguins] = useState(0)
+  const [removedPenguinNames, setRemovedPenguinNames] = useState<string[]>([])
   const [returnFogVisible, setReturnFogVisible] = useState(false)
   const [returnFogClearing, setReturnFogClearing] = useState(false)
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
   const [icebergOpen, setIcebergOpen] = useState(false)
+  const [colonyViewerOpen, setColonyViewerOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
   const [verificationOpen, setVerificationOpen] = useState(false)
   const [verificationStage, setVerificationStage] = useState<'request' | 'decision'>('request')
@@ -2025,6 +2038,7 @@ export default function App({
 
   useEffect(() => {
     const storedState = loadLocalUserState()
+    const storedColony = loadColonyState()
     const legacyPengies = Number(localStorage.getItem('glacier-pengies'))
     const storedPengies =
       Number.isFinite(legacyPengies) && legacyPengies > 0
@@ -2035,6 +2049,9 @@ export default function App({
       Number(localStorage.getItem('glacier-next-payout')) || initialNow + PENGIES_INTERVAL
 
     setCurrentUser({ ...storedState.currentUser, pengies: storedPengies })
+    setStolenPenguins(storedColony.bonusPenguins)
+    setViewedStolenPenguins(storedColony.viewedBonusPenguins)
+    setRemovedPenguinNames(storedColony.removedPenguinNames)
     setDailyStudyHours(storedState.dailyStudyHours)
     setStudyLengthMinutes(storedState.studyLengthMinutes)
     setPausedApps(new Set(storedState.pausedApps))
@@ -2082,6 +2099,11 @@ export default function App({
       darkMode,
     })
     localStorage.setItem('glacier-pengies', String(pengies))
+    saveColonyState({
+      bonusPenguins: stolenPenguins,
+      viewedBonusPenguins: viewedStolenPenguins,
+      removedPenguinNames,
+    })
   }, [
     completedTasks,
     currentUser,
@@ -2091,7 +2113,10 @@ export default function App({
     nextTaskId,
     pausedApps,
     pengies,
+    removedPenguinNames,
+    stolenPenguins,
     studyLengthMinutes,
+    viewedStolenPenguins,
   ])
 
   const payoutMinutes = Math.max(0, Math.ceil((nextPayout - currentTime) / 60_000))
@@ -2124,11 +2149,29 @@ export default function App({
     return (
       <main className={darkMode ? 'dark-mode' : ''}>
         <IcebergFullscreen
-          penguins={MY_PENGUIN_COLLECTION}
+          penguins={MY_PENGUIN_COLLECTION.filter(
+            (penguin) => !removedPenguinNames.includes(penguin.name),
+          )}
           darkMode={darkMode}
           onClose={() => setIcebergOpen(false)}
           pendingTheft={pendingTheft}
           onTheftAnimationComplete={handleDismissNotification}
+        />
+      </main>
+    )
+  }
+
+  if (colonyViewerOpen) {
+    return (
+      <main className={darkMode ? 'dark-mode' : ''}>
+        <ColonyViewer
+          bonusPenguins={stolenPenguins}
+          removedPenguinNames={removedPenguinNames}
+          viewedBonusPenguins={viewedStolenPenguins}
+          onBonusPenguinViewed={(viewedCount) =>
+            setViewedStolenPenguins((current) => Math.max(current, viewedCount))
+          }
+          onClose={() => setColonyViewerOpen(false)}
         />
       </main>
     )
@@ -2260,7 +2303,28 @@ export default function App({
         ) : (
           <>
             <section id="penguin-stage" className="penguin-stage">
-              <ThreeGlacierScene darkMode={darkMode} bonusPenguins={stolenPenguins} />
+              <ThreeGlacierScene
+                darkMode={darkMode}
+                bonusPenguins={Math.max(-5, stolenPenguins - removedPenguinNames.length)}
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setColonyViewerOpen(true)
+                }}
+                className="absolute top-[clamp(300px,48vw,480px)] left-1/2 z-20 inline-flex -translate-x-1/2 -translate-y-1/2 items-center gap-2 rounded-full border border-white/80 bg-white/88 px-3 py-2 text-xs font-extrabold text-[#17425c] shadow-[0_8px_22px_rgba(20,79,105,.16)] backdrop-blur-md transition hover:-translate-y-[55%] hover:bg-white active:-translate-y-1/2"
+              >
+                <Icon name="penguin" size={18} />
+                My Colony
+                {stolenPenguins > viewedStolenPenguins && (
+                  <span
+                    className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full border-2 border-white bg-[#e84d4d] text-[11px] leading-none font-black text-white shadow-sm"
+                    aria-label="New penguin added"
+                  >
+                    !
+                  </span>
+                )}
+              </button>
               <div className="level-card colony-level-card">
                 <div className="level-top">
                   <div className="crystal-badge">
