@@ -84,9 +84,10 @@ describe('app-limit accountability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await submitLimitRequest(REQUEST)
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8000',
+      'https://app-limit-approval-server.vercel.app/',
       expect.objectContaining({
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestType: 'app_limit',
           packageName: REQUEST.packageName,
@@ -119,9 +120,10 @@ describe('app-limit accountability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await submitFocusPauseRequest(request)
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8000',
+      'https://app-limit-approval-server.vercel.app/',
       expect.objectContaining({
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestType: 'focus_pause',
           packageName: request.packageName,
@@ -142,7 +144,7 @@ describe('app-limit accountability', () => {
     await submitFriendControlDisableRequest()
 
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8000',
+      'https://app-limit-approval-server.vercel.app/',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify(request),
@@ -289,8 +291,9 @@ describe('app-limit accountability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await submitTaskRewardRequest(request)
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8000',
+      'https://app-limit-approval-server.vercel.app/',
       expect.objectContaining({
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           requestType: 'task_reward',
           cycleId: 'cycle-1',
@@ -311,12 +314,38 @@ describe('app-limit accountability', () => {
               requestType: 'task_reward',
               cycleId: 'cycle-1',
               attemptId: 'attempt-1',
+              completedTaskCount: 5,
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           ),
       ),
     )
     await expect(checkTaskRewardRequestStatus(request)).resolves.toEqual({ status: 'approved' })
+
+    const statusFetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(
+          JSON.stringify({
+            status: 'pending',
+            requestType: 'task_reward',
+            cycleId: request.cycleId,
+            attemptId: request.attemptId,
+            completedTaskCount: 5,
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+    )
+    vi.stubGlobal('fetch', statusFetchMock)
+    await checkTaskRewardRequestStatus(request)
+    const [statusUrl] = statusFetchMock.mock.calls[0]
+    const parsedStatusUrl = new URL(String(statusUrl))
+    expect(parsedStatusUrl.pathname).toBe('/status')
+    expect(Object.fromEntries(parsedStatusUrl.searchParams)).toEqual({
+      requestType: 'task_reward',
+      cycleId: 'cycle-1',
+      attemptId: 'attempt-1',
+      completedTaskCount: '5',
+    })
 
     vi.stubGlobal(
       'fetch',
@@ -345,6 +374,7 @@ describe('app-limit accountability', () => {
               requestType: 'task_reward',
               cycleId: 'cycle-1',
               attemptId: 'attempt-1',
+              completedTaskCount: 5,
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
           ),
@@ -364,6 +394,7 @@ describe('app-limit accountability', () => {
               requestType: 'app_limit',
               packageName: REQUEST.packageName,
               appName: REQUEST.appName,
+              currentLimit: REQUEST.currentLimit,
               targetLimit: REQUEST.targetLimit,
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -381,6 +412,7 @@ describe('app-limit accountability', () => {
               status: 'approved',
               requestType: 'app_limit',
               packageName: REQUEST.packageName,
+              currentLimit: REQUEST.currentLimit,
               targetLimit: REQUEST.targetLimit,
             }),
             { status: 200, headers: { 'Content-Type': 'application/json' } },
@@ -388,6 +420,35 @@ describe('app-limit accountability', () => {
       ),
     )
     await expect(checkLimitRequestStatus(REQUEST)).resolves.toEqual({ status: 'pending' })
+  })
+
+  it('queries app-limit status with encoded numeric identity, including null limits', async () => {
+    const request = {
+      ...REQUEST,
+      appName: 'Instagram & Reels',
+      currentLimit: null,
+      targetLimit: 90,
+    }
+    const fetchMock = vi.fn(
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
+        new Response(JSON.stringify({ status: 'pending' })),
+    )
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(checkLimitRequestStatus(request)).resolves.toEqual({ status: 'pending' })
+
+    const [url, options] = fetchMock.mock.calls[0]
+    const parsedUrl = new URL(String(url))
+    expect(parsedUrl.origin).toBe('https://app-limit-approval-server.vercel.app')
+    expect(parsedUrl.pathname).toBe('/status')
+    expect(Object.fromEntries(parsedUrl.searchParams)).toEqual({
+      requestType: 'app_limit',
+      packageName: request.packageName,
+      appName: request.appName,
+      currentLimit: 'null',
+      targetLimit: '90',
+    })
+    expect(options).toMatchObject({ method: 'GET' })
   })
 
   it('retries submissions five times and reports durable submission state', async () => {

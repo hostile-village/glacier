@@ -23,4 +23,5 @@ logs/
 /.opencode-skills/
 test-output/20261130-005038/
 *.png
+admin.py
 

@@ -260,6 +260,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
             return
           }
         }
+        await saveOnboardingAnswers({
+          batteryOptimizationOffRequested,
+          blockAllAppsInFocusMode,
+          friendControlEnabled,
+        })
         router.replace('/onboarding-suggestions')
         return
       }
@@ -276,7 +281,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         router.replace(step === 2 ? '/onboarding-apps' : '/onboarding-questions-cont')
       }
     } catch {
-      setError('Your app limits could not be saved. Please try again.')
+      setError(
+        step === 1
+          ? 'Your onboarding settings could not be saved. Please try again.'
+          : 'Your app limits could not be saved. Please try again.',
+      )
       setSaving(false)
     }
   }
@@ -442,6 +451,33 @@ export default function OnboardingQuestionnaire({ step }: Props) {
               onBatteryOptimizationPreferenceChange={setBatteryOptimizationOffRequested}
               onWatcherStatusChange={setWatcherStatus}
             />
+            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
+              <legend className="px-1 text-xs font-bold text-slate-600">Friend control</legend>
+              <label className="flex items-start gap-3 text-sm font-semibold text-slate-700">
+                <input
+                  checked={friendControlEnabled}
+                  onChange={(event) => {
+                    if (event.target.checked) {
+                      setFriendControlDialog('enable')
+                      return
+                    }
+                    if (friendControlEnabled) {
+                      setFriendControlDialog('disable')
+                      void requestFriendControlDisable()
+                    }
+                  }}
+                  type="checkbox"
+                />
+                <span>
+                  <strong className="block">Require friend approval to relax restrictions</strong>
+                  <small className="mt-1 block text-xs font-normal text-slate-500">
+                    When enabled, requests to raise or remove app limits or disable focus pauses are
+                    sent for friend approval. This setting can’t be turned off without friend
+                    permission.
+                  </small>
+                </span>
+              </label>
+            </fieldset>
           </div>
         ) : step === 2 || step === 3 ? (
           <div className="mt-7 space-y-3">
@@ -596,33 +632,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                   No
                 </label>
               </div>
-            </fieldset>
-            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-              <legend className="px-1 text-xs font-bold text-slate-600">Friend control</legend>
-              <label className="flex items-start gap-3 text-sm font-semibold text-slate-700">
-                <input
-                  checked={friendControlEnabled}
-                  onChange={(event) => {
-                    if (event.target.checked) {
-                      setFriendControlDialog('enable')
-                      return
-                    }
-                    if (friendControlEnabled) {
-                      setFriendControlDialog('disable')
-                      void requestFriendControlDisable()
-                    }
-                  }}
-                  type="checkbox"
-                />
-                <span>
-                  <strong className="block">Require friend approval to relax restrictions</strong>
-                  <small className="mt-1 block text-xs font-normal text-slate-500">
-                    When enabled, requests to raise or remove app limits or disable focus pauses are
-                    sent for friend approval. This setting can’t be turned off without friend
-                    permission.
-                  </small>
-                </span>
-              </label>
             </fieldset>
             <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
               <legend className="px-1 text-xs font-bold text-slate-600">Study preferences</legend>

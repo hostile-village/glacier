@@ -6,7 +6,7 @@ import {
   setItem,
 } from './storage'
 
-export const APP_LIMIT_APPROVAL_BASE_URL = 'http://localhost:8000'
+export const APP_LIMIT_APPROVAL_BASE_URL = 'https://app-limit-approval-server.vercel.app/'
 export const PENDING_LIMIT_REQUESTS_STORAGE_KEY = 'glacier_pending_app_limit_requests_v1'
 export const PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY = 'glacier_pending_focus_pause_requests_v1'
 export const PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY =
@@ -363,6 +363,10 @@ function httpErrorCode(response: Response): string {
   return `HTTP ${response.status}`
 }
 
+function statusRequestUrl(params: URLSearchParams): string {
+  return `${new URL('status', APP_LIMIT_APPROVAL_BASE_URL)}?${params.toString()}`
+}
+
 export async function submitLimitRequest(
   request: PendingLimitRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
@@ -475,12 +479,12 @@ export async function checkLimitRequestStatus(
     requestType: 'app_limit',
     packageName: request.packageName,
     appName: request.appName,
-    currentLimit: formatLimitTarget(request.currentLimit),
-    targetLimit: formatLimitTarget(request.targetLimit),
+    currentLimit: String(request.currentLimit),
+    targetLimit: String(request.targetLimit),
   })
   let response: Response
   try {
-    response = await fetch(`${APP_LIMIT_APPROVAL_BASE_URL}/status?${params.toString()}`, {
+    response = await fetch(statusRequestUrl(params), {
       method: 'GET',
       headers: { Accept: 'application/json' },
     })
@@ -507,16 +511,7 @@ export async function checkLimitRequestStatus(
       ) {
         return { status: 'pending' }
       }
-      const responseTarget =
-        typeof data.targetLimit === 'number'
-          ? data.targetLimit
-          : typeof data.requestedLimit === 'number'
-            ? data.requestedLimit
-            : typeof data.requestedLimit === 'string' &&
-                data.requestedLimit.toLowerCase() === 'no limit'
-              ? null
-              : undefined
-      if (responseTarget === undefined || responseTarget !== request.targetLimit) {
+      if (data.currentLimit !== request.currentLimit || data.targetLimit !== request.targetLimit) {
         return { status: 'pending' }
       }
       if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
@@ -540,7 +535,7 @@ export async function checkPauseCountdownRequestStatus(
   })
   let response: Response
   try {
-    response = await fetch(`${APP_LIMIT_APPROVAL_BASE_URL}/status?${params.toString()}`, {
+    response = await fetch(statusRequestUrl(params), {
       method: 'GET',
       headers: { Accept: 'application/json' },
     })
@@ -686,7 +681,7 @@ export async function checkTaskRewardRequestStatus(
   })
   let response: Response
   try {
-    response = await fetch(`${APP_LIMIT_APPROVAL_BASE_URL}/status?${params.toString()}`, {
+    response = await fetch(statusRequestUrl(params), {
       method: 'GET',
       headers: { Accept: 'application/json' },
     })
@@ -701,7 +696,8 @@ export async function checkTaskRewardRequestStatus(
     if (
       data.requestType !== 'task_reward' ||
       data.cycleId !== request.cycleId ||
-      data.attemptId !== request.attemptId
+      data.attemptId !== request.attemptId ||
+      data.completedTaskCount !== request.completedTaskCount
     ) {
       return { status: 'pending' }
     }
@@ -728,7 +724,7 @@ export async function checkFocusPauseRequestStatus(
   })
   let response: Response
   try {
-    response = await fetch(`${APP_LIMIT_APPROVAL_BASE_URL}/status?${params.toString()}`, {
+    response = await fetch(statusRequestUrl(params), {
       method: 'GET',
       headers: { Accept: 'application/json' },
     })

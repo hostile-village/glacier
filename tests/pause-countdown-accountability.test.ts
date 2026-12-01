@@ -37,7 +37,7 @@ describe('pause-countdown accountability', () => {
     vi.stubGlobal('fetch', fetchMock)
     await submitPauseCountdownRequest(REQUEST)
     expect(fetchMock).toHaveBeenCalledWith(
-      'http://localhost:8000',
+      'https://app-limit-approval-server.vercel.app/',
       expect.objectContaining({
         method: 'POST',
         body: JSON.stringify({

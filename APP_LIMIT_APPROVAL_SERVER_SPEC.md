@@ -13,15 +13,11 @@ authentication mechanism.
 
 ## Base URL
 
-The current client sends requests to:
+The client sends requests to:
 
-- `http://localhost:8000`
-- Status requests are sent to `http://localhost:8000/status`
-
-For phone testing, `localhost` must be changed to the approval server's actual
-host address or the client must be given a configurable base URL. The server
-itself should listen on `0.0.0.0:8000` unless the environment provides an
-explicit port.
+- `https://app-limit-approval-server.vercel.app/`
+- Status requests are sent to
+  `https://app-limit-approval-server.vercel.app/status`
 
 The server should support CORS for browser testing if it is reached directly
 from the browser. A typical allowed origin is the Next.js dev server origin.
@@ -37,9 +33,9 @@ from the browser. A typical allowed origin is the Next.js dev server origin.
   implementation uses a single record for multiple variants.
 - HTTP 5xx is used for server failures.
 
-Every `POST /` response should be an empty body or a JSON object. The client
-treats any 2xx response as successful submission. The server must persist the
-request before replying 2xx.
+A successful `POST /` response should be JSON with
+`{"status":"pending","requestId":"…"}`. The server must persist the request
+before replying 2xx.
 
 For `GET /status`, a network or non-2xx response means the client leaves the
 request pending and records a status error. A 2xx JSON response with an exact
@@ -116,14 +112,12 @@ Unknown fields may be ignored. Reject malformed values with HTTP 400.
 GET /status?requestType=app_limit
   &packageName=com.instagram.android
   &appName=Instagram
-  &currentLimit=1h
-  &targetLimit=1h%2030m
+  &currentLimit=60
+  &targetLimit=90
 ```
 
-The query parameters include human-readable values for `currentLimit` and
-`targetLimit`. The server should prefer exact matching against stored numeric
-or `null` values, not a formatted string. Implement matching with the numeric
-values or a string-to-limit parser that maps `"No limit"` to `null`.
+The query parameters use integer minutes for limits; `null` limits are
+serialized as the string `"null"`. All query parameters are URL-encoded.
 
 Required status response context:
 
@@ -145,6 +139,7 @@ wrong:
 - `requestType`
 - `packageName`
 - `appName`
+- `currentLimit`
 - `targetLimit`
 
 `targetLimit: null` is valid and must be returned exactly as JSON null.
@@ -344,12 +339,13 @@ Required status response:
   "status": "approved",
   "requestType": "task_reward",
   "cycleId": "daily-2026-12-01",
-  "attemptId": "attempt-1"
+  "attemptId": "attempt-1",
+  "completedTaskCount": 5
 }
 ```
 
-The client requires exact `requestType`, `cycleId`, and `attemptId` matches
-before accepting approval or rejection.
+The client requires exact `requestType`, `cycleId`, `attemptId`, and
+`completedTaskCount` matches before accepting approval or rejection.
 
 Approval means the server has authorized granting the reward. The client owns
 the durable idempotency marker: it should persist `rewarded: true` after the
