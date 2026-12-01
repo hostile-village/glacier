@@ -1206,23 +1206,19 @@ export function ThreeGlacierScene({
         className="pointer-events-none absolute inset-0 z-[8] bg-[radial-gradient(circle_at_50%_50%,rgba(235,246,255,.96)_0%,rgba(214,234,248,.99)_70%,rgba(198,224,244,1)_100%)] opacity-0 backdrop-blur-md transition-opacity duration-300"
       />
       <div
-        className={`pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center gap-2 transition-opacity duration-200 ${
-          friendName ? 'justify-end' : 'justify-between'
-        } ${visitPhase === 'flying' ? 'opacity-0' : 'opacity-100'}`}
+        className={`pointer-events-none absolute top-3 right-3 left-3 z-10 flex items-center justify-end gap-2 transition-opacity duration-200 ${visitPhase === 'flying' ? 'opacity-0' : 'opacity-100'}`}
       >
-        <span
-          className={`rounded-full px-3 py-1 text-[10px] font-bold shadow-sm backdrop-blur-md transition-colors ${
-            visitPhase === 'friend'
-              ? 'bg-[#ffecd6]/90 text-[#7c3a12]'
-              : 'bg-white/75 text-[#1e3f54]'
-          }`}
-        >
-          {visitPhase === 'friend' && friendName
-            ? `${friendName}’s Glacier`
-            : visitPhase === 'flying'
-              ? 'Flying to glacier…'
-              : 'My Glacier'}
-        </span>
+        {(friendName || visitPhase === 'flying') && (
+          <span
+            className={`rounded-full px-3 py-1 text-[10px] font-bold shadow-sm backdrop-blur-md transition-colors ${
+              visitPhase === 'friend'
+                ? 'bg-[#ffecd6]/90 text-[#7c3a12]'
+                : 'bg-white/75 text-[#1e3f54]'
+            }`}
+          >
+            {friendName ? `${friendName}’s Glacier` : 'Flying to glacier…'}
+          </span>
+        )}
         {!friendName && (
           <span
             className={`rounded-full bg-white/75 px-2.5 py-1 text-[10px] font-bold text-[#1e3f54] shadow-sm backdrop-blur-md transition-opacity duration-300 ${dragHintHidden ? 'opacity-0' : ''}`}
