@@ -3,7 +3,7 @@ export const MAX_DEBUG_LOG_ENTRIES = 1000
 
 export interface DebugLogEntry {
   timestamp: string
-  category: 'interaction' | 'network' | 'error' | 'lifecycle'
+  category: 'network' | 'error' | 'lifecycle'
   message: string
   details?: Record<string, string | number | boolean | null>
 }
@@ -19,8 +19,7 @@ function isDebugLogEntry(entry: unknown): entry is DebugLogEntry {
   const candidate = entry as Record<string, unknown>
   return (
     typeof candidate.timestamp === 'string' &&
-    (candidate.category === 'interaction' ||
-      candidate.category === 'network' ||
+    (candidate.category === 'network' ||
       candidate.category === 'error' ||
       candidate.category === 'lifecycle') &&
     typeof candidate.message === 'string' &&
@@ -38,8 +37,10 @@ function loadEntries(): void {
     if (!stored) return
 
     const parsed: unknown = JSON.parse(stored)
-    if (Array.isArray(parsed) && parsed.every(isDebugLogEntry)) {
-      entries = parsed.slice(-MAX_DEBUG_LOG_ENTRIES)
+    if (Array.isArray(parsed)) {
+      const filtered = parsed.filter(isDebugLogEntry)
+      entries = filtered.slice(-MAX_DEBUG_LOG_ENTRIES)
+      if (entries.length !== parsed.length) persistEntries()
     } else {
       console.warn('Stored Glacier debug logs have an unexpected format.')
     }

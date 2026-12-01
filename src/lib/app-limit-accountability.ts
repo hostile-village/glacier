@@ -9,6 +9,8 @@ import {
 export const APP_LIMIT_APPROVAL_BASE_URL = 'https://app-limit-approval-server.vercel.app/'
 export const PENDING_LIMIT_REQUESTS_STORAGE_KEY = 'glacier_pending_app_limit_requests_v1'
 export const PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY = 'glacier_pending_focus_pause_requests_v1'
+export const PENDING_FRIEND_CONTROL_REQUEST_STORAGE_KEY =
+  'glacier_pending_friend_control_request_v1'
 export const PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY =
   'glacier_pending_pause_countdown_request_v1'
 export const TASK_REWARD_REQUEST_STORAGE_KEY = 'glacier_task_reward_request_v1'
@@ -53,6 +55,11 @@ export interface FriendControlDisableRequest {
   message: string
 }
 
+export interface PendingFriendControlDisableRequest extends FriendControlDisableRequest {
+  submittedAt: number
+  lastStatusError: string | null
+}
+
 export interface PendingPauseCountdownRequest {
   requestType: 'pause_countdown'
   currentPauseSeconds: number
@@ -71,7 +78,7 @@ export interface PendingTaskRewardRequest {
   completedTaskCount: 5
   message: string
   submittedAt: number
-  status: 'pending' | 'rejected'
+  status: 'pending' | 'approved' | 'rejected'
   rewarded: boolean
   lastStatusError: string | null
   submissionAttempts?: number
@@ -359,6 +366,48 @@ export function createFriendControlDisableRequest(): FriendControlDisableRequest
   }
 }
 
+export function parsePendingFriendControlDisableRequest(
+  raw: string | null | undefined,
+): PendingFriendControlDisableRequest | null {
+  if (!raw) return null
+  try {
+    const parsed: unknown = JSON.parse(raw)
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) return null
+    const request = parsed as Partial<PendingFriendControlDisableRequest>
+    if (
+      request.requestType !== 'friend_control' ||
+      request.currentEnabled !== true ||
+      request.targetEnabled !== false ||
+      typeof request.message !== 'string' ||
+      typeof request.submittedAt !== 'number'
+    ) {
+      return null
+    }
+    return {
+      requestType: 'friend_control',
+      currentEnabled: true,
+      targetEnabled: false,
+      message: request.message,
+      submittedAt: request.submittedAt,
+      lastStatusError: typeof request.lastStatusError === 'string' ? request.lastStatusError : null,
+    }
+  } catch {
+    return null
+  }
+}
+
+export async function loadPendingFriendControlDisableRequest(): Promise<PendingFriendControlDisableRequest | null> {
+  return parsePendingFriendControlDisableRequest(
+    await getItem(PENDING_FRIEND_CONTROL_REQUEST_STORAGE_KEY),
+  )
+}
+
+export async function savePendingFriendControlDisableRequest(
+  request: PendingFriendControlDisableRequest | null,
+): Promise<void> {
+  await setItem(PENDING_FRIEND_CONTROL_REQUEST_STORAGE_KEY, request ? JSON.stringify(request) : '')
+}
+
 function httpErrorCode(response: Response): string {
   return `HTTP ${response.status}`
 }
@@ -457,8 +506,9 @@ export async function submitFocusPauseRequest(
   )
 }
 
-export async function submitFriendControlDisableRequest(): Promise<void> {
-  const request = createFriendControlDisableRequest()
+export async function submitFriendControlDisableRequest(
+  request = createFriendControlDisableRequest(),
+): Promise<void> {
   await submitWithRetries(() => postApprovalRequest(request))
 }
 
@@ -575,6 +625,46 @@ export async function checkPauseCountdownRequestStatus(
   return { status: 'pending' }
 }
 
+export async function checkFriendControlDisableRequestStatus(
+  request: FriendControlDisableRequest,
+): Promise<LimitRequestStatusResult> {
+  const params = new URLSearchParams({
+    requestType: request.requestType,
+    currentEnabled: String(request.currentEnabled),
+    targetEnabled: String(request.targetEnabled),
+  })
+  let response: Response
+  try {
+    response = await fetch(statusRequestUrl(params), {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    })
+  } catch {
+    return { status: 'pending', errorCode: 'NETWORK_ERROR' }
+  }
+  if (!response.ok) return { status: 'pending', errorCode: httpErrorCode(response) }
+  try {
+    const payload: unknown = await response.json()
+    if (typeof payload !== 'object' || payload === null) return { status: 'pending' }
+    const data = payload as Record<string, unknown>
+    if (
+      data.requestType !== request.requestType ||
+      data.currentEnabled !== request.currentEnabled ||
+      data.targetEnabled !== request.targetEnabled
+    ) {
+      return { status: 'pending' }
+    }
+    const rawStatus = typeof data.status === 'string' ? data.status.toLowerCase() : 'pending'
+    if (rawStatus === 'approved' || rawStatus === 'approve') return { status: 'approved' }
+    if (rawStatus === 'rejected' || rawStatus === 'reject' || rawStatus === 'denied') {
+      return { status: 'rejected' }
+    }
+  } catch {
+    return { status: 'pending' }
+  }
+  return { status: 'pending' }
+}
+
 export function createTaskRewardRequest(
   cycleId: string,
   attemptId: string,
@@ -608,7 +698,7 @@ export function parsePendingTaskRewardRequest(
       value.completedTaskCount !== 5 ||
       typeof value.message !== 'string' ||
       typeof value.submittedAt !== 'number' ||
-      (value.status !== 'pending' && value.status !== 'rejected') ||
+      (value.status !== 'pending' && value.status !== 'approved' && value.status !== 'rejected') ||
       typeof value.rewarded !== 'boolean'
     ) {
       return null
@@ -653,6 +743,7 @@ export async function clearPendingAccountabilityRequests(): Promise<void> {
   await Promise.all([
     savePendingLimitRequests({}),
     savePendingFocusPauseRequests({}),
+    savePendingFriendControlDisableRequest(null),
     savePendingPauseCountdownRequest(null),
     ...(taskRewardRequest?.status === 'pending' ? [savePendingTaskRewardRequest(null)] : []),
   ])

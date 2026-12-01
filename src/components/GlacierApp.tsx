@@ -57,20 +57,24 @@ import {
   NETWORK_ERROR_MESSAGE,
   checkLimitRequestStatus,
   checkFocusPauseRequestStatus,
+  checkTaskRewardRequestStatus,
   createLimitRequestMessage,
   createFocusPauseRequestMessage,
   formatLimitTarget,
   isWeakenedLimit,
   loadPendingLimitRequests,
   loadPendingFocusPauseRequests,
+  loadPendingTaskRewardRequest,
   savePendingLimitRequests,
   savePendingFocusPauseRequests,
+  savePendingTaskRewardRequest,
   submitLimitRequest,
   submitFocusPauseRequest,
   type PendingFocusPauseRequest,
   type PendingFocusPauseRequests,
   type PendingLimitRequest,
   type PendingLimitRequests,
+  type PendingTaskRewardRequest,
 } from '@/lib/app-limit-accountability'
 import {
   cancelFocusTimerNotification,
@@ -734,6 +738,9 @@ function FocusPage({
   rewardPersistenceError,
   onFocusWorkLogged,
   onRetryReward,
+  taskRewardRequest,
+  taskRewardProcessingError,
+  onRetryTaskRewardStatus,
   nextTaskId,
   onFocusTasksChange,
   onNextTaskIdChange,
@@ -753,6 +760,9 @@ function FocusPage({
   rewardPersistenceError: string | null
   onFocusWorkLogged: (sessionId: string, startedAt: number, seconds: number) => void
   onRetryReward: () => void
+  taskRewardRequest: PendingTaskRewardRequest | null
+  taskRewardProcessingError: string | null
+  onRetryTaskRewardStatus: () => void
   nextTaskId: number
   onFocusTasksChange: Dispatch<SetStateAction<FocusTask[]>>
   onNextTaskIdChange: Dispatch<SetStateAction<number>>
@@ -1417,6 +1427,37 @@ function FocusPage({
             onRetryReward={onRetryReward}
           />
         </section>
+        {(taskRewardRequest || taskRewardProcessingError) && (
+          <div
+            className="col-span-full rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950"
+            role="status"
+          >
+            {taskRewardRequest
+              ? taskRewardRequest.status === 'approved' && taskRewardRequest.rewarded
+                ? 'You got a penguin!'
+                : taskRewardRequest.status === 'rejected'
+                  ? 'Your five-task reward request was rejected.'
+                  : taskRewardRequest.status === 'approved'
+                    ? 'Your reward was approved and is being saved.'
+                    : 'Your five-task reward request is awaiting approval.'
+              : 'Task reward status is unavailable.'}
+            {taskRewardRequest?.lastStatusError && (
+              <span className="ml-2">
+                Status check failed: {taskRewardRequest.lastStatusError}.
+              </span>
+            )}
+            {taskRewardProcessingError && <span className="ml-2">{taskRewardProcessingError}</span>}
+            {taskRewardRequest?.status === 'pending' && (
+              <button
+                className="ml-2 underline underline-offset-2"
+                onClick={onRetryTaskRewardStatus}
+                type="button"
+              >
+                Check status now
+              </button>
+            )}
+          </div>
+        )}
         <p className="col-span-full flex flex-wrap items-center justify-center gap-2 text-center text-[11px] font-semibold text-[var(--muted)]">
           Choose which apps to pause during Focus.
           <button
@@ -2809,6 +2850,10 @@ export default function App({
   const [returnFogClearing, setReturnFogClearing] = useState(false)
   const [completedTasks, setCompletedTasks] = useState<Set<number>>(() => new Set())
   const [penguins, setPenguins] = useState<CollectionPenguin[]>(MY_PENGUIN_COLLECTION)
+  const [pendingTaskRewardRequest, setPendingTaskRewardRequest] =
+    useState<PendingTaskRewardRequest | null>(null)
+  const [taskRewardProcessingError, setTaskRewardProcessingError] = useState<string | null>(null)
+  const [taskRewardStatusCheck, setTaskRewardStatusCheck] = useState(0)
   const [icebergOpen, setIcebergOpen] = useState(false)
   const [colonyViewerOpen, setColonyViewerOpen] = useState(false)
   const [notificationsOpen, setNotificationsOpen] = useState(false)
@@ -2836,6 +2881,7 @@ export default function App({
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const focusRewardProgressRef = useRef(EMPTY_FOCUS_REWARD_PROGRESS)
   const focusRewardPersistenceQueue = useRef(Promise.resolve())
+  const taskRewardPollInFlight = useRef(false)
 
   useEffect(() => {
     if (activeNav !== 'Profile' || !notificationSettingsNavigationPending.current) return
@@ -2870,6 +2916,118 @@ export default function App({
     if (updated.length !== collection.length) await savePenguinCollection(updated)
     setPenguins(updated)
   }
+
+  const fulfillTaskReward = useCallback(async (request: PendingTaskRewardRequest) => {
+    const collection = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
+    const id = `task-reward-${request.cycleId}`
+    const alreadyRewarded = collection.some((penguin) => penguin.id === id)
+    const rewardPenguin: CollectionPenguin = {
+      id,
+      name: `Task reward ${request.cycleId}`,
+      role: 'Focus Champion',
+      daysOld: 0,
+      pengiesRate: 8,
+      accent: '#27a9ca',
+      bodyTone: 'frost',
+      accessory: 'scarf',
+      facing: 'right',
+    }
+    const updated = alreadyRewarded ? collection : [...collection, rewardPenguin]
+    if (!alreadyRewarded) await savePenguinCollection(updated)
+    const claimedRequest: PendingTaskRewardRequest = {
+      ...request,
+      status: 'approved',
+      rewarded: true,
+      lastStatusError: null,
+    }
+    await savePendingTaskRewardRequest(claimedRequest)
+    setPenguins(updated)
+    setPendingTaskRewardRequest(claimedRequest)
+    setTaskRewardProcessingError(null)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    void loadPendingTaskRewardRequest()
+      .then((request) => {
+        if (!cancelled) setPendingTaskRewardRequest(request)
+      })
+      .catch((error: unknown) => {
+        if (!cancelled) {
+          setTaskRewardProcessingError(
+            `Task reward request could not be loaded: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  useEffect(() => {
+    if (
+      !pendingTaskRewardRequest ||
+      pendingTaskRewardRequest.status === 'rejected' ||
+      (pendingTaskRewardRequest.status === 'approved' && pendingTaskRewardRequest.rewarded)
+    ) {
+      return
+    }
+    let cancelled = false
+    const pollTaskRewardRequest = async () => {
+      if (taskRewardPollInFlight.current) return
+      taskRewardPollInFlight.current = true
+      try {
+        if (pendingTaskRewardRequest.status === 'approved') {
+          if (!pendingTaskRewardRequest.rewarded) {
+            await fulfillTaskReward(pendingTaskRewardRequest)
+          }
+          return
+        }
+        if (pendingTaskRewardRequest.status === 'rejected') return
+
+        const result = await checkTaskRewardRequestStatus(pendingTaskRewardRequest)
+        if (cancelled) return
+        setTaskRewardProcessingError(null)
+        if (result.status === 'approved') {
+          await fulfillTaskReward(pendingTaskRewardRequest)
+        } else if (result.status === 'rejected') {
+          const rejectedRequest: PendingTaskRewardRequest = {
+            ...pendingTaskRewardRequest,
+            status: 'rejected',
+            lastStatusError: null,
+          }
+          await savePendingTaskRewardRequest(rejectedRequest)
+          if (!cancelled) setPendingTaskRewardRequest(rejectedRequest)
+        } else {
+          const lastStatusError = result.errorCode ?? null
+          if (pendingTaskRewardRequest.lastStatusError !== lastStatusError) {
+            const updated = { ...pendingTaskRewardRequest, lastStatusError }
+            await savePendingTaskRewardRequest(updated)
+            if (!cancelled) setPendingTaskRewardRequest(updated)
+          }
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setTaskRewardProcessingError(
+            `Task reward status could not be saved or applied: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
+      } finally {
+        taskRewardPollInFlight.current = false
+      }
+    }
+
+    void pollTaskRewardRequest()
+    const interval = window.setInterval(() => void pollTaskRewardRequest(), 15_000)
+    const app = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void pollTaskRewardRequest()
+    })
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      app?.then((listener) => listener.remove())
+    }
+  }, [pendingTaskRewardRequest, taskRewardStatusCheck, fulfillTaskReward])
 
   const onFocusWorkLogged = (sessionId: string, startedAt: number, seconds: number) => {
     if (!focusRewardProgressReady) return
@@ -3110,6 +3268,17 @@ export default function App({
     setNotifications((current) => current.filter((item) => item.id !== id))
   }
 
+  const settingsPage = (
+    <SettingsPage
+      data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
+      onProfileChange={(updates) => setCurrentUser((prev) => ({ ...prev, ...updates }))}
+      onOpenAppLimits={() => {
+        setActiveNav('Home')
+        setOpenEditorRequest((request) => request + 1)
+      }}
+    />
+  )
+
   const handleYoinkSuccess = useCallback(() => {
     setStolenPenguins((current) => current + 1)
     setReturnFogClearing(false)
@@ -3212,6 +3381,9 @@ export default function App({
             rewardPersistenceError={focusRewardPersistenceError}
             onFocusWorkLogged={onFocusWorkLogged}
             onRetryReward={retryFocusRewardPersistence}
+            taskRewardRequest={pendingTaskRewardRequest}
+            taskRewardProcessingError={taskRewardProcessingError}
+            onRetryTaskRewardStatus={() => setTaskRewardStatusCheck((count) => count + 1)}
             nextTaskId={nextTaskId}
             onFocusTasksChange={setFocusTasks}
             onNextTaskIdChange={setNextTaskId}
@@ -3241,16 +3413,8 @@ export default function App({
             onYoinkSuccess={handleYoinkSuccess}
           />
         )}
-        {activeNav === 'Profile' ? (
-          <SettingsPage
-            data={{ ...socialData, currentUser: { ...currentUser, pengies } }}
-            onProfileChange={(updates) => setCurrentUser((prev) => ({ ...prev, ...updates }))}
-            onOpenAppLimits={() => {
-              setActiveNav('Home')
-              setOpenEditorRequest((request) => request + 1)
-            }}
-          />
-        ) : activeNav === 'Home' ? (
+        <div className={activeNav === 'Profile' ? 'block' : 'hidden'}>{settingsPage}</div>
+        {activeNav === 'Home' && (
           <>
             <section id="penguin-stage" className="penguin-stage">
               <ThreeGlacierScene
@@ -3356,7 +3520,7 @@ export default function App({
               }}
             />
           </>
-        ) : null}
+        )}
       </section>
 
       {returnFogVisible && (

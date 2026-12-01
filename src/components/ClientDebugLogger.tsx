@@ -3,33 +3,6 @@
 import { useEffect } from 'react'
 import { recordDebugLog } from '@/lib/debug-logs'
 
-function describeTarget(target: EventTarget | null): string {
-  if (!(target instanceof Element)) return 'unknown target'
-
-  const element =
-    target.closest(
-      'button, a, input, select, textarea, form, [role="button"], [role="checkbox"], [contenteditable="true"]',
-    ) ?? target
-  const tagName = element.tagName.toLowerCase()
-  const id = element.id ? `#${element.id}` : ''
-  const type = element.getAttribute('type')
-  const name = element.getAttribute('name')
-  const label =
-    element.getAttribute('aria-label') ||
-    element.getAttribute('title') ||
-    (tagName === 'button' || tagName === 'a'
-      ? element.textContent?.trim().replace(/\s+/g, ' ').slice(0, 80)
-      : '')
-  const description = [
-    id,
-    type ? `[type=${type}]` : '',
-    name ? `[name=${name}]` : '',
-    label ? ` "${label}"` : '',
-  ].join('')
-
-  return `${tagName}${description}`
-}
-
 function describeError(reason: unknown): string {
   if (reason instanceof Error) return reason.message
   if (typeof reason === 'string') return reason
@@ -40,21 +13,8 @@ function requestUrl(input: RequestInfo | URL): string {
   return input instanceof Request ? input.url : String(input)
 }
 
-export default function ClientInteractionLogger() {
+export default function ClientDebugLogger() {
   useEffect(() => {
-    const logInteraction = (event: Event) => {
-      if (event.type === 'keydown') {
-        const keyEvent = event as KeyboardEvent
-        if (keyEvent.key !== 'Enter' && keyEvent.key !== 'Escape') return
-      }
-
-      recordDebugLog('interaction', event.type, {
-        target: describeTarget(event.target),
-        path: window.location.pathname,
-        ...(event.type === 'keydown' ? { key: (event as KeyboardEvent).key } : {}),
-      })
-    }
-
     const logPageLoad = () => {
       recordDebugLog('lifecycle', 'page loaded', { path: window.location.pathname })
     }
@@ -80,19 +40,6 @@ export default function ClientInteractionLogger() {
       })
     }
 
-    const interactionEvents = [
-      'click',
-      'input',
-      'change',
-      'submit',
-      'keydown',
-      'pointerdown',
-      'pointerup',
-      'pointercancel',
-    ] as const
-    for (const eventName of interactionEvents) {
-      document.addEventListener(eventName, logInteraction, true)
-    }
     document.addEventListener('visibilitychange', logVisibilityChange)
     window.addEventListener('error', logError)
     window.addEventListener('unhandledrejection', logUnhandledRejection)
@@ -128,9 +75,6 @@ export default function ClientInteractionLogger() {
     window.fetch = instrumentedFetch
 
     return () => {
-      for (const eventName of interactionEvents) {
-        document.removeEventListener(eventName, logInteraction, true)
-      }
       document.removeEventListener('visibilitychange', logVisibilityChange)
       window.removeEventListener('error', logError)
       window.removeEventListener('unhandledrejection', logUnhandledRejection)

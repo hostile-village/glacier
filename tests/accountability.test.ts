@@ -8,11 +8,13 @@ import {
   submitLimitRequest,
   submitFocusPauseRequest,
   submitFriendControlDisableRequest,
+  checkFriendControlDisableRequestStatus,
   checkFocusPauseRequestStatus,
   checkLimitRequestStatus,
   createFocusPauseRequestMessage,
   createFriendControlDisableRequest,
   parsePendingFocusPauseRequests,
+  parsePendingFriendControlDisableRequest,
   MAX_SUBMISSION_ATTEMPTS,
   createTaskRewardRequest,
   parsePendingTaskRewardRequest,
@@ -187,6 +189,61 @@ describe('app-limit accountability', () => {
     })
   })
 
+  it('checks friend-control status only for the exact disable transition', async () => {
+    const request = createFriendControlDisableRequest()
+    const pendingRequest = {
+      ...request,
+      submittedAt: 123,
+      lastStatusError: null,
+    }
+    expect(parsePendingFriendControlDisableRequest(JSON.stringify(pendingRequest))).toEqual(
+      pendingRequest,
+    )
+    expect(
+      parsePendingFriendControlDisableRequest(
+        JSON.stringify({ ...pendingRequest, targetEnabled: true }),
+      ),
+    ).toBeNull()
+
+    const statusFetch = (payload: object) =>
+      vi.fn(
+        async (_input: RequestInfo | URL, _init?: RequestInit) =>
+          new Response(JSON.stringify(payload), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+      )
+    const matchingFetch = statusFetch({
+      status: 'approved',
+      requestType: 'friend_control',
+      currentEnabled: true,
+      targetEnabled: false,
+    })
+    vi.stubGlobal('fetch', matchingFetch)
+    await expect(checkFriendControlDisableRequestStatus(request)).resolves.toEqual({
+      status: 'approved',
+    })
+    const [url] = matchingFetch.mock.calls[0]
+    expect(Object.fromEntries(new URL(String(url)).searchParams)).toEqual({
+      requestType: 'friend_control',
+      currentEnabled: 'true',
+      targetEnabled: 'false',
+    })
+
+    vi.stubGlobal(
+      'fetch',
+      statusFetch({
+        status: 'approved',
+        requestType: 'friend_control',
+        currentEnabled: false,
+        targetEnabled: false,
+      }),
+    )
+    await expect(checkFriendControlDisableRequestStatus(request)).resolves.toEqual({
+      status: 'pending',
+    })
+  })
+
   it('checks approval only for the exact matching Focus package and target', async () => {
     const request: PendingFocusPauseRequest = {
       packageName: REQUEST.packageName,
@@ -315,6 +372,11 @@ describe('app-limit accountability', () => {
   it('matches task reward approvals by request type, cycle, and attempt', async () => {
     const request = createTaskRewardRequest('cycle-1', 'attempt-1')
     expect(parsePendingTaskRewardRequest(JSON.stringify(request))).toEqual(request)
+    expect(
+      parsePendingTaskRewardRequest(
+        JSON.stringify({ ...request, status: 'approved', rewarded: true }),
+      ),
+    ).toMatchObject({ status: 'approved', rewarded: true })
 
     const fetchMock = vi.fn(async () => acceptedPostResponse())
     vi.stubGlobal('fetch', fetchMock)

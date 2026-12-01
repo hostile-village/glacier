@@ -23,7 +23,7 @@ describe('debug logs', () => {
 
   it('keeps only the most recent entries when the log reaches its limit', () => {
     for (let index = 0; index <= MAX_DEBUG_LOG_ENTRIES; index += 1) {
-      recordDebugLog('interaction', `event ${index}`)
+      recordDebugLog('lifecycle', `event ${index}`)
     }
 
     const logs = getDebugLogs()

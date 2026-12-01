@@ -16,6 +16,7 @@ vi.mock('../src/lib/storage', async (importOriginal) => {
 import {
   clearPendingAccountabilityRequests,
   PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY,
+  PENDING_FRIEND_CONTROL_REQUEST_STORAGE_KEY,
   PENDING_LIMIT_REQUESTS_STORAGE_KEY,
   PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY,
   TASK_REWARD_REQUEST_STORAGE_KEY,
@@ -40,6 +41,7 @@ describe('clearPendingAccountabilityRequests', () => {
   it('clears local pending queues but preserves a resolved task reward request', async () => {
     storage.set(PENDING_LIMIT_REQUESTS_STORAGE_KEY, '{"com.example.app":{}}')
     storage.set(PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY, '{"com.example.app":{}}')
+    storage.set(PENDING_FRIEND_CONTROL_REQUEST_STORAGE_KEY, '{"requestType":"friend_control"}')
     storage.set(PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY, '{"requestType":"pause_countdown"}')
     storage.set(
       TASK_REWARD_REQUEST_STORAGE_KEY,
@@ -50,6 +52,7 @@ describe('clearPendingAccountabilityRequests', () => {
 
     expect(storage.get(PENDING_LIMIT_REQUESTS_STORAGE_KEY)).toBe('{}')
     expect(storage.get(PENDING_FOCUS_PAUSE_REQUESTS_STORAGE_KEY)).toBe('{}')
+    expect(storage.get(PENDING_FRIEND_CONTROL_REQUEST_STORAGE_KEY)).toBe('')
     expect(storage.get(PENDING_PAUSE_COUNTDOWN_REQUEST_STORAGE_KEY)).toBe('')
     expect(JSON.parse(storage.get(TASK_REWARD_REQUEST_STORAGE_KEY)!)).toMatchObject({
       status: 'rejected',

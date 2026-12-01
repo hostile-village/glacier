@@ -4,11 +4,12 @@ import { createPortal } from 'react-dom'
 
 type Props = {
   mode: 'enable' | 'disable'
-  requestState?: 'submitting' | 'submitted' | 'error'
+  requestState?: 'submitting' | 'submitted' | 'approved' | 'rejected' | 'error'
   requestError?: string
   onClose: () => void
   onConfirmEnable?: () => void
   onRetryRequest?: () => void
+  onCheckStatus?: () => void
 }
 
 export default function FriendControlDialog({
@@ -18,6 +19,7 @@ export default function FriendControlDialog({
   onClose,
   onConfirmEnable,
   onRetryRequest,
+  onCheckStatus,
 }: Props) {
   const isEnableDialog = mode === 'enable'
 
@@ -43,7 +45,9 @@ export default function FriendControlDialog({
             >
               {isEnableDialog
                 ? 'Turn on friend control?'
-                : 'Friend control can’t be turned off here'}
+                : requestState === 'approved'
+                  ? 'Friend control disabled'
+                  : 'Friend control can’t be turned off here'}
             </h2>
             <p
               aria-live="polite"
@@ -55,10 +59,14 @@ export default function FriendControlDialog({
                 : requestState === 'submitting'
                   ? 'Sending a permission request to the server…'
                   : requestState === 'submitted'
-                    ? 'Your request was sent. Friend control remains on while your friend reviews it.'
-                    : requestState === 'error'
-                      ? requestError
-                      : 'You need friend permission to turn off friend control.'}
+                    ? `Your request was sent. Friend control remains on while your friend reviews it.${requestError ? ` Status check: ${requestError}.` : ''}`
+                    : requestState === 'approved'
+                      ? 'Your friend approved the request. Friend control is now off.'
+                      : requestState === 'rejected'
+                        ? 'Your friend rejected the request. Friend control remains on.'
+                        : requestState === 'error'
+                          ? requestError
+                          : 'You need friend permission to turn off friend control.'}
             </p>
           </div>
           <button
@@ -90,6 +98,15 @@ export default function FriendControlDialog({
             </>
           ) : (
             <>
+              {requestState === 'submitted' && (
+                <button
+                  className="rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-bold text-[var(--muted)]"
+                  onClick={onCheckStatus}
+                  type="button"
+                >
+                  Check status
+                </button>
+              )}
               {requestState === 'error' && (
                 <button
                   className="rounded-xl border border-[var(--line)] px-4 py-2 text-sm font-bold text-[var(--muted)]"

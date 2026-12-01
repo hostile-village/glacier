@@ -2,16 +2,22 @@
 
 import Link from 'next/link'
 import { useEffect, useState } from 'react'
+import { App as CapacitorApp } from '@capacitor/app'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { loadOnboardingAnswers, saveOnboardingAnswers } from '@/lib/onboarding'
 import {
+  checkFriendControlDisableRequestStatus,
   checkPauseCountdownRequestStatus,
   clearPendingAccountabilityRequests,
+  createFriendControlDisableRequest,
   createPauseCountdownRequestMessage,
+  loadPendingFriendControlDisableRequest,
   loadPendingPauseCountdownRequest,
+  savePendingFriendControlDisableRequest,
   savePendingPauseCountdownRequest,
   submitFriendControlDisableRequest,
   submitPauseCountdownRequest,
+  type PendingFriendControlDisableRequest,
   type PendingPauseCountdownRequest,
 } from '@/lib/app-limit-accountability'
 import AppPermissionControls from './AppPermissionControls'
@@ -126,12 +132,16 @@ export function SettingsPage({
   const [friendControlSaving, setFriendControlSaving] = useState(false)
   const [friendControlDialog, setFriendControlDialog] = useState<'enable' | 'disable' | null>(null)
   const [friendControlRequestState, setFriendControlRequestState] = useState<
-    'submitting' | 'submitted' | 'error' | undefined
+    'submitting' | 'submitted' | 'approved' | 'rejected' | 'error' | undefined
   >()
   const [friendControlRequestError, setFriendControlRequestError] = useState('')
   const [savingPauseSeconds, setSavingPauseSeconds] = useState(false)
+  const [pendingFriendControlRequest, setPendingFriendControlRequest] =
+    useState<PendingFriendControlDisableRequest | null>(null)
   const [pendingCountdownRequest, setPendingCountdownRequest] =
     useState<PendingPauseCountdownRequest | null>(null)
+  const [countdownStatusCheck, setCountdownStatusCheck] = useState(0)
+  const [friendControlStatusCheck, setFriendControlStatusCheck] = useState(0)
   const [settingsReady, setSettingsReady] = useState(false)
   const [clearingData, setClearingData] = useState(false)
   const [clearingRequests, setClearingRequests] = useState(false)
@@ -140,14 +150,17 @@ export function SettingsPage({
     let cancelled = false
     void (async () => {
       try {
-        const [saved, answers, pendingRequest] = await Promise.all([
+        const [saved, answers, pendingRequest, pendingFriendRequest] = await Promise.all([
           getItem(PAUSE_SECONDS_STORAGE_KEY),
           loadOnboardingAnswers(),
           loadPendingPauseCountdownRequest(),
+          loadPendingFriendControlDisableRequest(),
         ])
         if (cancelled) return
         setFriendControlEnabled(answers.friendControlEnabled)
         setPendingCountdownRequest(pendingRequest)
+        setPendingFriendControlRequest(pendingFriendRequest)
+        if (pendingFriendRequest) setFriendControlRequestState('submitted')
         if (saved) {
           const parsed = Number.parseInt(saved, 10)
           if (Number.isFinite(parsed) && parsed >= 1 && parsed <= MAX_PAUSE_SECONDS) {
@@ -176,6 +189,23 @@ export function SettingsPage({
     const pollCountdownRequest = async () => {
       const result = await checkPauseCountdownRequestStatus(pendingCountdownRequest)
       if (cancelled) return
+      if (result.status === 'pending') {
+        const lastStatusError = result.errorCode ?? null
+        if (pendingCountdownRequest.lastStatusError !== lastStatusError) {
+          const updated = { ...pendingCountdownRequest, lastStatusError }
+          try {
+            await savePendingPauseCountdownRequest(updated)
+            if (!cancelled) setPendingCountdownRequest(updated)
+          } catch (error) {
+            if (!cancelled) {
+              setMessage(
+                `Countdown status error could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+              )
+            }
+          }
+        }
+        return
+      }
       if (result.status === 'approved') {
         try {
           await setItemStrict(
@@ -208,11 +238,86 @@ export function SettingsPage({
 
     void pollCountdownRequest()
     const interval = window.setInterval(() => void pollCountdownRequest(), 15_000)
+    const app = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void pollCountdownRequest()
+    })
     return () => {
       cancelled = true
       window.clearInterval(interval)
+      app?.then((listener) => listener.remove())
     }
-  }, [settingsReady, pendingCountdownRequest, pauseSeconds])
+  }, [settingsReady, pendingCountdownRequest, pauseSeconds, countdownStatusCheck])
+
+  useEffect(() => {
+    if (!settingsReady || !pendingFriendControlRequest) return
+    let cancelled = false
+    const pollFriendControlRequest = async () => {
+      const result = await checkFriendControlDisableRequestStatus(pendingFriendControlRequest)
+      if (cancelled) return
+      if (result.status === 'pending') {
+        const lastStatusError = result.errorCode ?? null
+        if (pendingFriendControlRequest.lastStatusError !== lastStatusError) {
+          const updated = { ...pendingFriendControlRequest, lastStatusError }
+          try {
+            await savePendingFriendControlDisableRequest(updated)
+            if (!cancelled) {
+              setPendingFriendControlRequest(updated)
+              setFriendControlRequestError(lastStatusError ?? '')
+            }
+          } catch (error) {
+            if (!cancelled) {
+              setMessage(
+                `Friend-control status error could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+              )
+            }
+          }
+        }
+        return
+      }
+
+      if (result.status === 'approved') {
+        try {
+          const answers = await loadOnboardingAnswers()
+          await saveOnboardingAnswers({ ...answers, friendControlEnabled: false })
+          await savePendingFriendControlDisableRequest(null)
+          if (cancelled) return
+          setFriendControlEnabled(false)
+          setPendingFriendControlRequest(null)
+          setFriendControlRequestState('approved')
+          setFriendControlRequestError('')
+          setMessage('Friend-control disable approved and applied.')
+        } catch (error) {
+          setMessage(
+            `Approved friend-control change could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
+      } else {
+        try {
+          await savePendingFriendControlDisableRequest(null)
+          if (cancelled) return
+          setPendingFriendControlRequest(null)
+          setFriendControlRequestState('rejected')
+          setFriendControlRequestError('')
+          setMessage('Friend-control disable request rejected. Friend control remains on.')
+        } catch (error) {
+          setMessage(
+            `Friend-control request could not be cleared: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+          )
+        }
+      }
+    }
+
+    void pollFriendControlRequest()
+    const interval = window.setInterval(() => void pollFriendControlRequest(), 15_000)
+    const app = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void pollFriendControlRequest()
+    })
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      app?.then((listener) => listener.remove())
+    }
+  }, [settingsReady, pendingFriendControlRequest, friendControlStatusCheck])
 
   const updatePauseSeconds = (next: number) => {
     if (!settingsReady || savingPauseSeconds || pendingCountdownRequest) return
@@ -259,8 +364,16 @@ export function SettingsPage({
     setFriendControlRequestState('submitting')
     setFriendControlRequestError('')
     try {
-      await submitFriendControlDisableRequest()
+      const request: PendingFriendControlDisableRequest = pendingFriendControlRequest ?? {
+        ...createFriendControlDisableRequest(),
+        submittedAt: Date.now(),
+        lastStatusError: null,
+      }
+      await savePendingFriendControlDisableRequest(request)
+      setPendingFriendControlRequest(request)
+      await submitFriendControlDisableRequest(request)
       setFriendControlRequestState('submitted')
+      setFriendControlRequestError('')
       setMessage('Permission request sent. Friend control remains on while your friend reviews it.')
     } catch (error) {
       const requestError =
@@ -396,6 +509,8 @@ export function SettingsPage({
     try {
       await clearPendingAccountabilityRequests()
       setPendingCountdownRequest(null)
+      setPendingFriendControlRequest(null)
+      setFriendControlRequestState(undefined)
       setMessage('Pending accountability requests cleared from this device.')
     } catch (error) {
       setMessage(
@@ -586,11 +701,30 @@ export function SettingsPage({
               <input
                 aria-label="Require friend approval to relax restrictions"
                 checked={friendControlEnabled}
-                disabled={!settingsReady || friendControlSaving}
+                disabled={
+                  !settingsReady || friendControlSaving || Boolean(pendingFriendControlRequest)
+                }
                 onChange={(event) => void changeFriendControl(event.target.checked)}
                 type="checkbox"
               />
             </label>
+            {pendingFriendControlRequest && (
+              <div className="grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+                <p className="text-xs font-semibold text-amber-950">
+                  Friend-control disable request is awaiting approval.
+                  {pendingFriendControlRequest.lastStatusError
+                    ? ` Last status check failed: ${pendingFriendControlRequest.lastStatusError}.`
+                    : ''}
+                </p>
+                <button
+                  className="justify-self-start rounded-lg border border-amber-500 px-3 py-1.5 text-[10px] font-bold text-amber-950"
+                  onClick={() => setFriendControlStatusCheck((count) => count + 1)}
+                  type="button"
+                >
+                  Check status now
+                </button>
+              </div>
+            )}
             <label className="grid grid-cols-[1fr_auto] items-center gap-4 rounded-xl border border-[var(--line)] bg-[var(--ice)] px-4 py-3">
               <span>
                 <strong className="block text-[11px]">Countdown Duration</strong>
@@ -678,6 +812,18 @@ export function SettingsPage({
                       </button>
                     </>
                   )}
+                  {pendingCountdownRequest.lastStatusError && (
+                    <small className="text-[10px] text-amber-900">
+                      Status check failed: {pendingCountdownRequest.lastStatusError}.
+                    </small>
+                  )}
+                  <button
+                    className="justify-self-start rounded-lg border border-amber-500 px-3 py-1.5 text-[10px] font-bold text-amber-950"
+                    onClick={() => setCountdownStatusCheck((count) => count + 1)}
+                    type="button"
+                  >
+                    Check status now
+                  </button>
                 </div>
               )}
             </label>
@@ -715,6 +861,7 @@ export function SettingsPage({
           mode={friendControlDialog}
           onClose={() => setFriendControlDialog(null)}
           onConfirmEnable={() => void enableFriendControl()}
+          onCheckStatus={() => setFriendControlStatusCheck((count) => count + 1)}
           onRetryRequest={() => void requestFriendControlDisable()}
           requestError={friendControlRequestError}
           requestState={friendControlRequestState}

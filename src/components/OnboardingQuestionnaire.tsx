@@ -3,6 +3,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { useRouter } from 'next/navigation'
 import { Capacitor } from '@capacitor/core'
+import { App as CapacitorApp } from '@capacitor/app'
 import {
   loadOnboardingAnswers,
   markOnboardingCompleted,
@@ -29,7 +30,14 @@ import {
   type AppUsageSuggestion,
   type CatalogApp,
 } from '@/lib/usage'
-import { submitFriendControlDisableRequest } from '@/lib/app-limit-accountability'
+import {
+  checkFriendControlDisableRequestStatus,
+  createFriendControlDisableRequest,
+  loadPendingFriendControlDisableRequest,
+  savePendingFriendControlDisableRequest,
+  submitFriendControlDisableRequest,
+  type PendingFriendControlDisableRequest,
+} from '@/lib/app-limit-accountability'
 import {
   DEFAULT_PAUSE_SECONDS,
   MAX_PAUSE_SECONDS,
@@ -75,9 +83,12 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [friendControlEnabled, setFriendControlEnabled] = useState(false)
   const [friendControlDialog, setFriendControlDialog] = useState<'enable' | 'disable' | null>(null)
   const [friendControlRequestState, setFriendControlRequestState] = useState<
-    'submitting' | 'submitted' | 'error' | undefined
+    'submitting' | 'submitted' | 'approved' | 'rejected' | 'error' | undefined
   >()
   const [friendControlRequestError, setFriendControlRequestError] = useState('')
+  const [pendingFriendControlRequest, setPendingFriendControlRequest] =
+    useState<PendingFriendControlDisableRequest | null>(null)
+  const [friendControlStatusCheck, setFriendControlStatusCheck] = useState(0)
   const [watcherStatus, setWatcherStatus] = useState<WatcherStatus>({
     running: false,
     overlayPermission: false,
@@ -108,10 +119,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           }
         }
 
-        const [catalog, savedLimits, answers] = await Promise.all([
+        const [catalog, savedLimits, answers, pendingFriendRequest] = await Promise.all([
           step === 2 || step === 3 ? getAppCatalog() : Promise.resolve([]),
           loadAppLimits(),
           loadOnboardingAnswers(),
+          loadPendingFriendControlDisableRequest(),
         ])
         if (!active) return
         setApps(catalog)
@@ -119,6 +131,11 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         setBatteryOptimizationOffRequested(answers.batteryOptimizationOffRequested)
         setBlockAllAppsInFocusMode(answers.blockAllAppsInFocusMode)
         setFriendControlEnabled(answers.friendControlEnabled)
+        setPendingFriendControlRequest(pendingFriendRequest)
+        if (pendingFriendRequest) {
+          setFriendControlRequestState('submitted')
+          setFriendControlRequestError(pendingFriendRequest.lastStatusError ?? '')
+        }
         if (step === 2) {
           const weeklyUsage = await getWeeklyUsageData()
           if (!active) return
@@ -183,6 +200,66 @@ export default function OnboardingQuestionnaire({ step }: Props) {
       active = false
     }
   }, [native, router, step])
+
+  useEffect(() => {
+    if (!pendingFriendControlRequest) return
+    let cancelled = false
+    const pollFriendControlRequest = async () => {
+      const result = await checkFriendControlDisableRequestStatus(pendingFriendControlRequest)
+      if (cancelled) return
+      if (result.status === 'pending') {
+        const lastStatusError = result.errorCode ?? null
+        if (pendingFriendControlRequest.lastStatusError !== lastStatusError) {
+          const updated = { ...pendingFriendControlRequest, lastStatusError }
+          try {
+            await savePendingFriendControlDisableRequest(updated)
+            if (!cancelled) {
+              setPendingFriendControlRequest(updated)
+              setFriendControlRequestError(lastStatusError ?? '')
+            }
+          } catch (error) {
+            if (!cancelled) {
+              setFriendControlRequestError(
+                `Status error could not be saved: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+              )
+            }
+          }
+        }
+        return
+      }
+
+      try {
+        await savePendingFriendControlDisableRequest(null)
+        if (cancelled) return
+        setPendingFriendControlRequest(null)
+        if (result.status === 'approved') {
+          setFriendControlEnabled(false)
+          setFriendControlRequestState('approved')
+          setFriendControlRequestError('')
+          setError('Friend-control disable approved.')
+        } else {
+          setFriendControlRequestState('rejected')
+          setFriendControlRequestError('')
+          setError('Friend-control disable request rejected. Friend control remains on.')
+        }
+      } catch (error) {
+        setError(
+          `Friend-control request could not be cleared: ${error instanceof Error ? error.message : 'Unknown storage error.'}`,
+        )
+      }
+    }
+
+    void pollFriendControlRequest()
+    const interval = window.setInterval(() => void pollFriendControlRequest(), 15_000)
+    const app = CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+      if (isActive) void pollFriendControlRequest()
+    })
+    return () => {
+      cancelled = true
+      window.clearInterval(interval)
+      app?.then((listener) => listener.remove())
+    }
+  }, [pendingFriendControlRequest, friendControlStatusCheck])
 
   function setAppLimit(packageName: string, value: number | null) {
     setLimitsConfirmationReady(false)
@@ -330,8 +407,16 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     setFriendControlRequestError('')
     setError('')
     try {
-      await submitFriendControlDisableRequest()
+      const request: PendingFriendControlDisableRequest = pendingFriendControlRequest ?? {
+        ...createFriendControlDisableRequest(),
+        submittedAt: Date.now(),
+        lastStatusError: null,
+      }
+      await savePendingFriendControlDisableRequest(request)
+      setPendingFriendControlRequest(request)
+      await submitFriendControlDisableRequest(request)
       setFriendControlRequestState('submitted')
+      setFriendControlRequestError('')
     } catch (requestError) {
       const message =
         requestError instanceof Error ? requestError.message : 'The permission request failed.'
@@ -456,6 +541,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
               <label className="flex items-start gap-3 text-sm font-semibold text-slate-700">
                 <input
                   checked={friendControlEnabled}
+                  disabled={Boolean(pendingFriendControlRequest)}
                   onChange={(event) => {
                     if (event.target.checked) {
                       setFriendControlDialog('enable')
@@ -477,6 +563,26 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                   </small>
                 </span>
               </label>
+              {pendingFriendControlRequest && (
+                <div
+                  className="mt-3 grid gap-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+                  role="status"
+                >
+                  <p>
+                    Friend-control disable request is awaiting approval.
+                    {pendingFriendControlRequest.lastStatusError
+                      ? ` Status check failed: ${pendingFriendControlRequest.lastStatusError}.`
+                      : ''}
+                  </p>
+                  <button
+                    className="justify-self-start font-bold underline"
+                    onClick={() => setFriendControlStatusCheck((count) => count + 1)}
+                    type="button"
+                  >
+                    Check status now
+                  </button>
+                </div>
+              )}
             </fieldset>
           </div>
         ) : step === 2 || step === 3 ? (
@@ -925,6 +1031,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
             setFriendControlEnabled(true)
             setFriendControlDialog(null)
           }}
+          onCheckStatus={() => setFriendControlStatusCheck((count) => count + 1)}
           onRetryRequest={() => void requestFriendControlDisable()}
           requestError={friendControlRequestError}
           requestState={friendControlRequestState}
