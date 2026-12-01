@@ -29,6 +29,7 @@ export interface GlacierPlugin {
   getWatcherStatus(): Promise<WatcherStatus>
   openOverlaySettings(): Promise<{ opened: boolean }>
   openUsageAccessSettings(): Promise<{ opened: boolean }>
+  openNotificationSettings(): Promise<{ opened: boolean }>
   requestBatteryOptimizationExemption(): Promise<{ opened: boolean }>
   getNotificationAccess(): Promise<NotificationAccessStatus>
   requestNotificationAccess(): Promise<NotificationAccessStatus>
@@ -126,6 +127,16 @@ export async function cancelFocusTimerNotification(): Promise<void> {
   }
   browserFocusNotification?.close()
   browserFocusNotification = null
+}
+
+export async function openFocusTimerNotificationSettings(): Promise<boolean> {
+  if (Capacitor.isNativePlatform()) {
+    const { opened } = await Glacier.openNotificationSettings()
+    return opened
+  }
+  if (typeof window === 'undefined' || !('Notification' in window)) return false
+  if (Notification.permission === 'default') await Notification.requestPermission()
+  return Notification.permission === 'granted'
 }
 
 export async function getPlatformInfo(): Promise<PlatformInfo> {

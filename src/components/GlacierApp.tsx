@@ -727,6 +727,7 @@ function FocusPage({
   onNextTaskIdChange,
   onSessionChange,
   onOpenAppLimits,
+  onOpenNotificationSettings,
   sessionActive,
   sessionLengthMinutes,
   isVisible,
@@ -744,6 +745,7 @@ function FocusPage({
   onNextTaskIdChange: Dispatch<SetStateAction<number>>
   onSessionChange: (active: boolean) => void
   onOpenAppLimits: () => void
+  onOpenNotificationSettings: () => void
   sessionActive: boolean
   sessionLengthMinutes: number
   isVisible: boolean
@@ -783,6 +785,26 @@ function FocusPage({
     () => buildFocusPauseAppList(focusPauseApps, focusPauseCatalog, blockAllAppsInFocusMode),
     [blockAllAppsInFocusMode, focusPauseApps, focusPauseCatalog],
   )
+  const renderFocusNotificationError = () => {
+    if (!focusNotificationError) return null
+    const permissionMessage = 'Allow notifications to receive focus timer alerts.'
+    const isPermissionMessage = focusNotificationError === permissionMessage
+    return (
+      <div
+        className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800"
+        role="alert"
+      >
+        {!isPermissionMessage && <p>{focusNotificationError}</p>}
+        <button
+          className="mt-1 inline-flex rounded-lg border border-cyan-700 bg-white px-3 py-2 font-extrabold text-cyan-800 underline decoration-cyan-400 underline-offset-2 transition-colors hover:bg-cyan-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700"
+          onClick={onOpenNotificationSettings}
+          type="button"
+        >
+          {isPermissionMessage ? permissionMessage : 'Open notification settings'}
+        </button>
+      </div>
+    )
+  }
 
   useEffect(() => {
     if (!isVisible) {
@@ -1266,14 +1288,7 @@ function FocusPage({
                 >
                   {remainingMinutes} minutes remaining / {sessionDurationMinutes} total minutes
                 </p>
-                {focusNotificationError && (
-                  <p
-                    className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
-                    role="alert"
-                  >
-                    {focusNotificationError}
-                  </p>
-                )}
+                {renderFocusNotificationError()}
                 <div
                   className="focus-dial"
                   style={
@@ -1292,24 +1307,10 @@ function FocusPage({
                 </div>
               </div>
             </section>
-            <button
-              className="w-full rounded-[24px] border border-black/10 bg-white px-5 py-4 text-left text-sm font-extrabold text-black shadow-[0_12px_32px_rgba(34,100,117,0.08)] transition-colors hover:bg-gray-50"
-              onClick={() => setFocusPausePopupOpen(true)}
-              type="button"
-            >
-              View paused apps
-            </button>
           </div>
         )}
 
-        {!isSessionActive && focusNotificationError && (
-          <p
-            className="rounded-xl border border-red-200 bg-red-50 px-4 py-2 text-sm text-red-800"
-            role="alert"
-          >
-            {focusNotificationError}
-          </p>
-        )}
+        {!isSessionActive && renderFocusNotificationError()}
 
         <section className="task-manager-card">
           <div className="focus-card-heading">
@@ -1363,6 +1364,13 @@ function FocusPage({
               </div>
             )}
           </section>
+          <button
+            className="mt-5 w-full rounded-[20px] border border-cyan-200 bg-cyan-50 px-5 py-4 text-left text-sm font-extrabold text-cyan-900 shadow-[0_8px_24px_rgba(34,100,117,0.06)] transition-colors hover:bg-cyan-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700"
+            onClick={() => setFocusPausePopupOpen(true)}
+            type="button"
+          >
+            {isSessionActive ? 'View paused apps' : 'View apps that will be paused'}
+          </button>
           <FocusRewardCard
             progress={focusRewardProgress}
             persistenceError={rewardPersistenceError}
@@ -1381,7 +1389,6 @@ function FocusPage({
         </p>
       </div>
       {focusPausePopupOpen &&
-        isSessionActive &&
         createPortal(
           <div
             className="fixed inset-0 z-[140] grid place-items-center bg-[#102d3b]/45 p-4 backdrop-blur-sm"
@@ -1402,12 +1409,16 @@ function FocusPage({
                     className="font-[Manrope] text-xl font-extrabold tracking-[-.03em]"
                     id="focus-paused-apps-title"
                   >
-                    Apps paused during Focus
+                    {isSessionActive ? 'Apps paused during Focus' : 'Apps that will be paused'}
                   </h2>
                   <p className="mt-1 text-sm text-[var(--muted)]">
                     {blockAllAppsInFocusMode
-                      ? 'All apps except whitelisted apps pause while your focus session is active.'
-                      : 'These apps are set to pause while your focus session is active.'}
+                      ? isSessionActive
+                        ? 'All apps except whitelisted apps pause while your focus session is active.'
+                        : 'All apps except whitelisted apps will pause during a focus session.'
+                      : isSessionActive
+                        ? 'These apps are set to pause while your focus session is active.'
+                        : 'These apps will pause during a focus session.'}
                   </p>
                 </div>
                 <button
@@ -2723,6 +2734,7 @@ export default function App({
 }) {
   const hasLoadedLocalState = useRef(false)
   const [activeNav, setActiveNav] = useState('Home')
+  const notificationSettingsNavigationPending = useRef(false)
   const [challengeStarted, setChallengeStarted] = useState(false)
   const [stolenPenguins, setStolenPenguins] = useState(0)
   const [returnFogVisible, setReturnFogVisible] = useState(false)
@@ -2754,6 +2766,14 @@ export default function App({
   const [keyboardOpen, setKeyboardOpen] = useState(false)
   const focusRewardProgressRef = useRef(EMPTY_FOCUS_REWARD_PROGRESS)
   const focusRewardPersistenceQueue = useRef(Promise.resolve())
+
+  useEffect(() => {
+    if (activeNav !== 'Profile' || !notificationSettingsNavigationPending.current) return
+    const target = document.getElementById('focus-session-notifications-settings')
+    target?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    target?.focus({ preventScroll: true })
+    notificationSettingsNavigationPending.current = false
+  }, [activeNav])
 
   const syncFocusRewardPenguins = async (earnedCount: number) => {
     const collection = await loadPenguinCollection(MY_PENGUIN_COLLECTION)
@@ -3092,6 +3112,10 @@ export default function App({
             onOpenAppLimits={() => {
               setActiveNav('Home')
               setOpenEditorRequest((request) => request + 1)
+            }}
+            onOpenNotificationSettings={() => {
+              notificationSettingsNavigationPending.current = true
+              setActiveNav('Profile')
             }}
             sessionActive={isFocusSessionActive}
             sessionLengthMinutes={studyLengthMinutes}

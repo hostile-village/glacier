@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { useEffect, useState } from 'react'
 import type { SocialData, SocialUser } from '@/lib/social-types'
 import { loadOnboardingAnswers, saveOnboardingAnswers } from '@/lib/onboarding'
+import AppPermissionControls from './AppPermissionControls'
 import { STUDY_LENGTH_PRESETS } from '@/lib/local-profile'
 import {
   DEFAULT_PAUSE_SECONDS,
@@ -537,6 +538,14 @@ export function SettingsPage({
                 ? 'Clearing app preferences…'
                 : 'Clear app preferences and return to onboarding'}
             </button>
+          </section>
+          <section className="grid gap-3 rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
+            <div>
+              <h3 className="font-[Manrope] text-base font-extrabold">Manage app permissions</h3>
+            </div>
+            <div className="grid gap-3">
+              <AppPermissionControls />
+            </div>
           </section>
         </div>
       </div>

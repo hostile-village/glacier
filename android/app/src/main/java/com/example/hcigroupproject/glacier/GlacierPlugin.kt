@@ -61,7 +61,7 @@ class GlacierPlugin : Plugin() {
             return
         }
         if (!NotificationManagerCompat.from(context).areNotificationsEnabled() &&
-            !openNotificationSettings()
+            !launchNotificationSettings()
         ) {
             call.reject("Could not open notification settings on this device.")
             return
@@ -87,7 +87,14 @@ class GlacierPlugin : Plugin() {
         return result
     }
 
-    private fun openNotificationSettings(): Boolean {
+    @PluginMethod
+    fun openNotificationSettings(call: PluginCall) {
+        val result = JSObject()
+        result.put("opened", launchNotificationSettings())
+        call.resolve(result)
+    }
+
+    private fun launchNotificationSettings(): Boolean {
         val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                 .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)

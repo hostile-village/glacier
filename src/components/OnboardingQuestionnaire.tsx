@@ -17,15 +17,11 @@ import {
 } from '@/lib/local-profile'
 import {
   getAppCatalog,
-  getNotificationAccess,
-  getWeeklyUsageData,
   getWatcherStatus,
-  openOverlaySettings,
-  openUsageAccessSettings,
-  requestBatteryOptimizationExemption,
-  requestNotificationAccess,
-  startWatcher,
+  getWeeklyUsageData,
+  type WatcherStatus,
 } from '@/lib/capacitor'
+import AppPermissionControls from './AppPermissionControls'
 import {
   buildUsageSuggestions,
   formatMinutes,
@@ -75,16 +71,12 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [batteryOptimizationOffRequested, setBatteryOptimizationOffRequested] = useState(false)
   const [blockAllAppsInFocusMode, setBlockAllAppsInFocusMode] = useState(false)
   const [friendControlEnabled, setFriendControlEnabled] = useState(false)
-  const [batteryOptimizationExempt, setBatteryOptimizationExempt] = useState(false)
-  const [overlayPermissionGranted, setOverlayPermissionGranted] = useState(false)
-  const [usageAccessGranted, setUsageAccessGranted] = useState(false)
-  const [notificationAccessAvailable, setNotificationAccessAvailable] = useState<boolean | null>(
-    null,
-  )
-  const [notificationAccessGranted, setNotificationAccessGranted] = useState(false)
-  const [requestingNotificationAccess, setRequestingNotificationAccess] = useState(false)
-  const [watcherStarted, setWatcherStarted] = useState(false)
-  const [startingWatcher, setStartingWatcher] = useState(false)
+  const [watcherStatus, setWatcherStatus] = useState<WatcherStatus>({
+    running: false,
+    overlayPermission: false,
+    usageAccess: false,
+    batteryOptimizationExempt: false,
+  })
   const [loading, setLoading] = useState(true)
   const [loadFailed, setLoadFailed] = useState(false)
   const [usageAccessUnavailable, setUsageAccessUnavailable] = useState(false)
@@ -93,7 +85,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [confirmingCountdownSave, setConfirmingCountdownSave] = useState(false)
   const [error, setError] = useState('')
   const native = Capacitor.isNativePlatform()
-  const watcherPermissionsGranted = overlayPermissionGranted && usageAccessGranted
+  const watcherPermissionsGranted = watcherStatus.overlayPermission && watcherStatus.usageAccess
 
   useEffect(() => {
     let active = true
@@ -120,18 +112,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         setBatteryOptimizationOffRequested(answers.batteryOptimizationOffRequested)
         setBlockAllAppsInFocusMode(answers.blockAllAppsInFocusMode)
         setFriendControlEnabled(answers.friendControlEnabled)
-        if (step === 1) {
-          const status = await getWatcherStatus()
-          if (active) {
-            setBatteryOptimizationExempt(status.batteryOptimizationExempt)
-            setOverlayPermissionGranted(status.overlayPermission)
-            setUsageAccessGranted(status.usageAccess)
-            setWatcherStarted(status.running)
-            if (status.batteryOptimizationExempt) {
-              setBatteryOptimizationOffRequested(true)
-            }
-          }
-        } else if (step === 2) {
+        if (step === 2) {
           const weeklyUsage = await getWeeklyUsageData()
           if (!active) return
           if (native && !weeklyUsage.granted) {
@@ -196,50 +177,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     }
   }, [native, router, step])
 
-  useEffect(() => {
-    if (step !== 1) return
-
-    let active = true
-    const refreshNotificationAccess = () => {
-      void getNotificationAccess()
-        .then((status) => {
-          if (!active) return
-          setNotificationAccessAvailable(status.available)
-          setNotificationAccessGranted(status.granted)
-        })
-        .catch(() => {
-          if (!active) return
-          setNotificationAccessAvailable(native)
-          setError('Notification access status could not be checked. Please try again.')
-        })
-    }
-    refreshNotificationAccess()
-    document.addEventListener('visibilitychange', refreshNotificationAccess)
-    return () => {
-      active = false
-      document.removeEventListener('visibilitychange', refreshNotificationAccess)
-    }
-  }, [native, step])
-
-  useEffect(() => {
-    if (step !== 1 || !Capacitor.isNativePlatform()) return
-
-    const refreshWatcherStatus = () => {
-      void getWatcherStatus().then((status) => {
-        setBatteryOptimizationExempt(status.batteryOptimizationExempt)
-        setOverlayPermissionGranted(status.overlayPermission)
-        setUsageAccessGranted(status.usageAccess)
-        setWatcherStarted(status.running)
-        if (status.batteryOptimizationExempt) {
-          setBatteryOptimizationOffRequested(true)
-        }
-      })
-    }
-    refreshWatcherStatus()
-    document.addEventListener('visibilitychange', refreshWatcherStatus)
-    return () => document.removeEventListener('visibilitychange', refreshWatcherStatus)
-  }, [step])
-
   function setAppLimit(packageName: string, value: number | null) {
     setLimitsConfirmationReady(false)
     setLimits((current) => ({ ...current, [packageName]: value }))
@@ -303,23 +240,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     }
   }
 
-  async function openWatcherPermissionSettings(permission: 'overlay' | 'usage') {
-    setError('')
-    if (!Capacitor.isNativePlatform()) {
-      setError('Permission settings are available in the Android app.')
-      return
-    }
-    const opened =
-      permission === 'overlay' ? await openOverlaySettings() : await openUsageAccessSettings()
-    if (!opened) {
-      setError(
-        permission === 'overlay'
-          ? 'Could not open Display over other apps settings on this device.'
-          : 'Could not open Usage access settings on this device.',
-      )
-    }
-  }
-
   async function continueToNextStep() {
     setSaving(true)
     setError('')
@@ -327,10 +247,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
       if (step === 1) {
         if (native) {
           const status = await getWatcherStatus()
-          setBatteryOptimizationExempt(status.batteryOptimizationExempt)
-          setOverlayPermissionGranted(status.overlayPermission)
-          setUsageAccessGranted(status.usageAccess)
-          setWatcherStarted(status.running)
           if (!status.running || !status.overlayPermission || !status.usageAccess) {
             setError('Enable both watcher permissions and start the app watcher before continuing.')
             setSaving(false)
@@ -355,41 +271,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     } catch {
       setError('Your app limits could not be saved. Please try again.')
       setSaving(false)
-    }
-  }
-
-  async function startOnboardingWatcher() {
-    setError('')
-    if (!native) {
-      setError('The app watcher can only be started in the Android app.')
-      return
-    }
-    if (!watcherPermissionsGranted) {
-      setError('Enable Display over other apps and Usage access before starting the watcher.')
-      return
-    }
-
-    setStartingWatcher(true)
-    try {
-      if (!(await startWatcher())) {
-        setError('Could not start the app watcher. Please try again.')
-        return
-      }
-
-      for (let attempt = 0; attempt < 30; attempt++) {
-        const status = await getWatcherStatus()
-        setBatteryOptimizationExempt(status.batteryOptimizationExempt)
-        setOverlayPermissionGranted(status.overlayPermission)
-        setUsageAccessGranted(status.usageAccess)
-        if (status.running) {
-          setWatcherStarted(true)
-          return
-        }
-        await new Promise((resolve) => setTimeout(resolve, 100))
-      }
-      setError('The app watcher did not start. Please try again.')
-    } finally {
-      setStartingWatcher(false)
     }
   }
 
@@ -443,38 +324,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     }
   }
 
-  async function openBatteryOptimizationSettings() {
-    setError('')
-    if (!Capacitor.isNativePlatform()) {
-      setError('Battery optimization settings are available on the Android app.')
-      return
-    }
-    const opened = await requestBatteryOptimizationExemption()
-    if (opened) {
-      setBatteryOptimizationOffRequested(true)
-    } else {
-      setError('Could not open battery optimization settings on this device.')
-    }
-  }
-
-  async function enableNotificationAccess() {
-    setError('')
-    setRequestingNotificationAccess(true)
-    try {
-      const status = await requestNotificationAccess()
-      setNotificationAccessAvailable(status.available)
-      setNotificationAccessGranted(status.granted)
-    } catch (requestError) {
-      setError(
-        requestError instanceof Error
-          ? requestError.message
-          : 'Notification access could not be enabled. Please try again.',
-      )
-    } finally {
-      setRequestingNotificationAccess(false)
-    }
-  }
-
   const buttonClass =
     'rounded-xl bg-[#123f50] px-4 py-3.5 text-center text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:opacity-60'
   const normalizedAppSearch = appSearch.trim().toLowerCase()
@@ -502,7 +351,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           loading ||
           saving ||
           loadFailed ||
-          (step === 1 && native && (!watcherStarted || !watcherPermissionsGranted)) ||
+          (step === 1 && native && (!watcherStatus.running || !watcherPermissionsGranted)) ||
           (step === 2 && usageAccessUnavailable)
         }
         onClick={() => void continueToNextStep()}
@@ -566,197 +415,10 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           </p>
         ) : step === 1 ? (
           <div className="mt-7 space-y-5">
-            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-              <legend className="px-1 text-xs font-bold text-slate-600">
-                App watcher permissions
-              </legend>
-              <p className="text-sm leading-5 text-slate-700">
-                Allow both so Glacier can detect distracting apps and show its pause screen.
-              </p>
-              <div className="mt-3 space-y-3">
-                <div
-                  className={`rounded-xl border p-3 ${
-                    overlayPermissionGranted
-                      ? 'border-emerald-300 bg-emerald-50'
-                      : 'border-slate-200'
-                  }`}
-                >
-                  <strong className="block text-sm">Display over other apps</strong>
-                  <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Shows Glacier’s pause screen over other apps.
-                  </p>
-                  {overlayPermissionGranted ? (
-                    <p
-                      className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800"
-                      role="status"
-                    >
-                      <svg
-                        aria-hidden="true"
-                        className="size-5 shrink-0"
-                        fill="none"
-                        viewBox="0 0 20 20"
-                      >
-                        <circle cx="10" cy="10" r="9" fill="currentColor" />
-                        <path
-                          d="m5.5 10 3 3 6-6"
-                          stroke="white"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                        />
-                      </svg>
-                      Permission enabled
-                    </p>
-                  ) : (
-                    <button
-                      className="mt-2 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
-                      onClick={() => void openWatcherPermissionSettings('overlay')}
-                      type="button"
-                    >
-                      Enable permission
-                    </button>
-                  )}
-                </div>
-                <div
-                  className={`rounded-xl border p-3 ${
-                    usageAccessGranted ? 'border-emerald-300 bg-emerald-50' : 'border-slate-200'
-                  }`}
-                >
-                  <strong className="block text-sm">Usage access</strong>
-                  <p className="mt-1 text-xs leading-5 text-slate-600">
-                    Detects which app is open.
-                  </p>
-                  {usageAccessGranted ? (
-                    <p
-                      className="mt-2 flex items-center gap-2 text-xs font-bold text-emerald-800"
-                      role="status"
-                    >
-                      <svg
-                        aria-hidden="true"
-                        className="size-5 shrink-0"
-                        fill="none"
-                        viewBox="0 0 20 20"
-                      >
-                        <circle cx="10" cy="10" r="9" fill="currentColor" />
-                        <path
-                          d="m5.5 10 3 3 6-6"
-                          stroke="white"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth="2"
-                        />
-                      </svg>
-                      Permission enabled
-                    </p>
-                  ) : (
-                    <button
-                      className="mt-2 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
-                      onClick={() => void openWatcherPermissionSettings('usage')}
-                      type="button"
-                    >
-                      Enable permission
-                    </button>
-                  )}
-                </div>
-              </div>
-            </fieldset>
-
-            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-              <legend className="px-1 text-xs font-bold text-slate-600">
-                Focus session notifications
-              </legend>
-              <p className="text-sm leading-5 text-slate-700">
-                Allow notifications to see your focus timer and receive an alert when a session
-                ends.
-              </p>
-              {notificationAccessAvailable === null ? (
-                <p className="mt-3 text-xs text-slate-500" role="status">
-                  Checking notification access…
-                </p>
-              ) : !notificationAccessAvailable ? (
-                <p className="mt-3 text-xs text-slate-500">
-                  Notifications are not available in this browser.
-                </p>
-              ) : notificationAccessGranted ? (
-                <p className="mt-3 text-xs font-bold text-emerald-800" role="status">
-                  Notification access enabled.
-                </p>
-              ) : (
-                <>
-                  <button
-                    className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:opacity-60"
-                    disabled={requestingNotificationAccess}
-                    onClick={() => void enableNotificationAccess()}
-                    type="button"
-                  >
-                    {requestingNotificationAccess ? 'Requesting…' : 'Enable notifications'}
-                  </button>
-                  <p className="mt-2 text-xs leading-5 text-slate-500">
-                    If you’ve blocked notifications before, enable them in your device or browser
-                    settings.
-                  </p>
-                </>
-              )}
-            </fieldset>
-
-            {native && (
-              <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-                <legend className="px-1 text-xs font-bold text-slate-600">
-                  Start the app watcher
-                </legend>
-                <p className="text-sm leading-5 text-slate-700">
-                  Start the watcher after enabling both permissions.
-                </p>
-                <button
-                  className="mt-3 w-full rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341] disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-500 disabled:hover:bg-slate-300"
-                  disabled={!watcherPermissionsGranted || startingWatcher || watcherStarted}
-                  onClick={() => void startOnboardingWatcher()}
-                  type="button"
-                >
-                  {startingWatcher
-                    ? 'Starting…'
-                    : watcherStarted
-                      ? 'App watcher started'
-                      : 'Start app watcher'}
-                </button>
-                {watcherStarted && (
-                  <p className="mt-2 text-xs font-bold text-emerald-800" role="status">
-                    The app watcher is running.
-                  </p>
-                )}
-              </fieldset>
-            )}
-
-            <fieldset className="rounded-2xl border border-slate-200 bg-white p-4">
-              <legend className="px-1 text-xs font-bold text-slate-600">
-                Battery optimization
-              </legend>
-              <p className="text-sm leading-5 text-slate-700">
-                Turn off battery optimization to help keep the watcher running.
-              </p>
-              {batteryOptimizationExempt ? (
-                <p className="mt-3 rounded-xl bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-800">
-                  Battery optimization is off.
-                </p>
-              ) : (
-                <div className="mt-3 flex flex-col gap-2">
-                  <button
-                    className="rounded-xl bg-[#123f50] px-4 py-3 text-xs font-extrabold text-white transition hover:bg-[#0d3341]"
-                    onClick={() => void openBatteryOptimizationSettings()}
-                    type="button"
-                  >
-                    Open battery settings
-                  </button>
-                  <button
-                    className="rounded-xl border border-slate-300 px-4 py-3 text-xs font-extrabold text-slate-600"
-                    onClick={() => setBatteryOptimizationOffRequested(false)}
-                    type="button"
-                  >
-                    Not now
-                  </button>
-                </div>
-              )}
-            </fieldset>
+            <AppPermissionControls
+              onBatteryOptimizationPreferenceChange={setBatteryOptimizationOffRequested}
+              onWatcherStatusChange={setWatcherStatus}
+            />
           </div>
         ) : step === 2 || step === 3 ? (
           <div className="mt-7 space-y-3">
