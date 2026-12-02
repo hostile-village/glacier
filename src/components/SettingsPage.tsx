@@ -594,26 +594,6 @@ export function SettingsPage({
               </div>
             </div>
           </section>
-          <section className="grid gap-3 rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
-            <div>
-              <span className="eyebrow">Accountability requests</span>
-              <h3 className="mt-1 font-[Manrope] text-base font-extrabold">
-                Clear request backlog
-              </h3>
-              <p className="mt-1 text-[10px] leading-5 text-[var(--muted)]">
-                Remove pending requests saved on this device. Requests already sent are not
-                cancelled.
-              </p>
-            </div>
-            <button
-              className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
-              disabled={clearingRequests}
-              onClick={() => void handleClearRequestBacklog()}
-              type="button"
-            >
-              {clearingRequests ? 'Clearing request backlog…' : 'Clear pending requests'}
-            </button>
-          </section>
           <section className="rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
             <div className="mb-4 flex items-end justify-between gap-3">
               <div>
@@ -835,6 +815,26 @@ export function SettingsPage({
               Edit app limits
             </button>
             <DebugLogViewer />
+            <section className="grid gap-3 rounded-[24px] border border-[var(--line)] bg-[var(--card)] p-5">
+              <div>
+                <span className="eyebrow">Accountability requests</span>
+                <h3 className="mt-1 font-[Manrope] text-base font-extrabold">
+                  Clear request backlog
+                </h3>
+                <p className="mt-1 text-[10px] leading-5 text-[var(--muted)]">
+                  Remove pending requests saved on this device. Requests already sent are not
+                  cancelled.
+                </p>
+              </div>
+              <button
+                className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
+                disabled={clearingRequests}
+                onClick={() => void handleClearRequestBacklog()}
+                type="button"
+              >
+                {clearingRequests ? 'Clearing request backlog…' : 'Clear pending requests'}
+              </button>
+            </section>
             <button
               className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-left text-xs font-bold text-rose-800 hover:bg-rose-100 disabled:opacity-50"
               disabled={clearingData}
