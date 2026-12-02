@@ -553,7 +553,7 @@ export function OceanSacrifice() {
               href="/"
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d6fa3] px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-[#175b86]"
             >
-              Return to Glacier <Icon name="arrow" />
+              Continue <Icon name="arrow" />
             </Link>
           </div>
         ) : phase === 'confirm' || phase === 'sinking' ? (
@@ -615,7 +615,7 @@ export function OceanSacrifice() {
               href="/"
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d6fa3] px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-[#175b86]"
             >
-              Return to Glacier <Icon name="arrow" />
+              Continue <Icon name="arrow" />
             </Link>
           </div>
         ) : phase === 'sacrificed' ? (
@@ -636,7 +636,7 @@ export function OceanSacrifice() {
               href="/"
               className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[#1d6fa3] px-4 py-3.5 text-sm font-extrabold text-white transition hover:bg-[#175b86]"
             >
-              Return to Glacier <Icon name="arrow" />
+              Continue <Icon name="arrow" />
             </Link>
           </div>
         ) : (

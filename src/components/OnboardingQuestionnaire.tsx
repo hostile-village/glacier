@@ -978,23 +978,52 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                         </div>
                         <div className="focus-task-actions">
                           <button
+                            aria-label={`Edit ${task.title}`}
                             onClick={() => {
                               setEditingTaskId(task.id)
                               setEditingTaskTitle(task.title)
                               setEditingTaskEstimate(task.estimateMinutes?.toString() ?? '')
                               setEditingTaskDueDate(task.dueDate)
                             }}
+                            title="Edit task"
                             type="button"
                           >
-                            Edit
+                            <svg
+                              aria-hidden="true"
+                              fill="none"
+                              height="16"
+                              stroke="currentColor"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="1.9"
+                              viewBox="0 0 24 24"
+                              width="16"
+                            >
+                              <path d="m4 16.5-.8 4.3 4.3-.8L20 7.5 16.5 4 4 16.5Z" />
+                              <path d="m14.5 6 3.5 3.5" />
+                            </svg>
                           </button>
                           <button
                             aria-label={`Remove ${task.title}`}
                             className="focus-task-remove"
                             onClick={() => removeFocusTask(task)}
+                            title="Remove task"
                             type="button"
                           >
-                            Remove
+                            <svg
+                              aria-hidden="true"
+                              fill="none"
+                              height="16"
+                              stroke="currentColor"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              strokeWidth="1.9"
+                              viewBox="0 0 24 24"
+                              width="16"
+                            >
+                              <path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6" />
+                              <path d="M10 10v7M14 10v7" />
+                            </svg>
                           </button>
                         </div>
                       </article>

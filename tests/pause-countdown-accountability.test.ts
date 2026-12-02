@@ -57,6 +57,32 @@ describe('pause-countdown accountability', () => {
     )
   })
 
+  it('waits for the countdown POST to finish before sending a status GET', async () => {
+    let resolvePost!: (response: Response) => void
+    const pendingPostResponse = new Promise<Response>((resolve) => {
+      resolvePost = resolve
+    })
+    const fetchMock = vi.fn(async (_input: RequestInfo | URL, options?: RequestInit) => {
+      if (options?.method === 'POST') return pendingPostResponse
+      return new Response(JSON.stringify({ status: 'pending' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const submission = submitPauseCountdownRequest(REQUEST)
+    await Promise.resolve()
+    const statusCheck = checkPauseCountdownRequestStatus(REQUEST)
+    await Promise.resolve()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+
+    resolvePost(acceptedPostResponse())
+    await expect(submission).resolves.toBeUndefined()
+    await expect(statusCheck).resolves.toEqual({ status: 'pending' })
+    expect(fetchMock.mock.calls.map(([, options]) => options?.method)).toEqual(['POST', 'GET'])
+  })
+
   it('accepts approval only for the exact pending timer change', async () => {
     vi.stubGlobal(
       'fetch',

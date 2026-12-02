@@ -8,24 +8,30 @@ Capacitor plugin in `src/lib/capacitor.ts`).
 
 We are only turning it into an app to test it with one user, to see whether it
 helps that user avoid procrastinating. Everything in this repo serves that
-single-user test: no multi-user features, no production concerns, no backend.
+single-user test: no multi-user features or broad production concerns. The
+approval workflow uses a separate Vercel service.
 
 ## Architecture
 
 - The source is Next.js 16 App Router + React 19 + Tailwind CSS v4 in `src/`,
   but the app is a fully static export. `next.config.ts` sets
   `output: 'export'`, so `pnpm build` emits pure static HTML/CSS/JS into `out/`.
-  There is no server runtime: no server actions, no route handlers, no
-  middleware, and no Payload CMS. All interactive UI lives in `'use client'`
-  components; pages are prerendered at build time.
+  The Next.js app has no server runtime: no server actions, route handlers,
+  middleware, or Payload CMS. All interactive UI lives in `'use client'`
+  components; pages are prerendered at build time. Approval requests are
+  handled separately by the Vercel service described below.
 - The static export is wrapped in a Capacitor 8 Android shell (`android/`),
   which is what actually ships to the test user's phone. After a build, sync
   the shell with `npx cap sync` and deploy with `npx cap run android`.
-- No database. All state is on-device, through `src/lib/storage.ts` and
-  `@capacitor/preferences` on Android and in the browser.
-- Any fetch request to a server for approval uses a dummy URL; that URL is not
-  currently exposed by any active server, so the request does not reach a
-  functioning approval endpoint.
+- App state is on-device, through `src/lib/storage.ts` and
+  `@capacitor/preferences` on Android and in the browser. Approval requests
+  use the live Vercel service at `https://app-limit-approval-server.vercel.app/`,
+  whose deployed implementation is `app_limit_server.py`: POST to `/` and
+  poll status at `/status`.
+- The approval service stores requests in the process-local `_requests`
+  dictionary. A status query returns HTTP 404 with `{"error":"request not found"}`
+  when that process has no matching request; on Vercel, separate instances or
+  restarts may therefore lose visibility of a successfully submitted request.
 
 ## Project Structure
 

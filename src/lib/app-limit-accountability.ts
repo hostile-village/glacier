@@ -144,6 +144,98 @@ async function submitWithRetries(
   throw lastError ?? new LimitRequestError('NETWORK_ERROR', NETWORK_ERROR_MESSAGE)
 }
 
+type ApprovalRequestIdentity = Readonly<Record<string, string | number | boolean | null>>
+
+const inFlightSubmissions = new Map<string, Promise<void>>()
+
+function requestIdentityKey(identity: ApprovalRequestIdentity): string {
+  return JSON.stringify(
+    Object.entries(identity).sort(([first], [second]) => first.localeCompare(second)),
+  )
+}
+
+function submitTrackedApprovalRequest(
+  identity: ApprovalRequestIdentity,
+  payload: object,
+  onStateChange?: (state: SubmissionStateChange) => void,
+): Promise<void> {
+  const key = requestIdentityKey(identity)
+  const existing = inFlightSubmissions.get(key)
+  if (existing) return existing
+
+  const submission = Promise.resolve().then(() =>
+    submitWithRetries(() => postApprovalRequest(payload), onStateChange),
+  )
+  inFlightSubmissions.set(key, submission)
+  const clearSubmission = () => {
+    if (inFlightSubmissions.get(key) === submission) inFlightSubmissions.delete(key)
+  }
+  void submission.then(clearSubmission, clearSubmission)
+  return submission
+}
+
+async function waitForInFlightSubmission(
+  identity: ApprovalRequestIdentity,
+): Promise<string | null> {
+  const submission = inFlightSubmissions.get(requestIdentityKey(identity))
+  if (!submission) return null
+  try {
+    await submission
+    return null
+  } catch (error) {
+    return error instanceof LimitRequestError ? error.code : 'NETWORK_ERROR'
+  }
+}
+
+function limitRequestIdentity(request: PendingLimitRequest): ApprovalRequestIdentity {
+  return {
+    requestType: 'app_limit',
+    packageName: request.packageName,
+    appName: request.appName,
+    currentLimit: request.currentLimit,
+    targetLimit: request.targetLimit,
+  }
+}
+
+function focusPauseRequestIdentity(request: PendingFocusPauseRequest): ApprovalRequestIdentity {
+  return {
+    requestType: 'focus_pause',
+    packageName: request.packageName,
+    appName: request.appName,
+    currentPauseEnabled: request.currentPauseEnabled,
+    targetPauseEnabled: request.targetPauseEnabled,
+  }
+}
+
+function friendControlRequestIdentity(
+  request: FriendControlDisableRequest,
+): ApprovalRequestIdentity {
+  return {
+    requestType: request.requestType,
+    currentEnabled: request.currentEnabled,
+    targetEnabled: request.targetEnabled,
+  }
+}
+
+function pauseCountdownRequestIdentity(
+  request: PendingPauseCountdownRequest,
+): ApprovalRequestIdentity {
+  return {
+    requestType: request.requestType,
+    currentPauseSeconds: request.currentPauseSeconds,
+    targetPauseSeconds: request.targetPauseSeconds,
+  }
+}
+
+function taskRewardRequestIdentity(request: PendingTaskRewardRequest): ApprovalRequestIdentity {
+  return {
+    requestType: request.requestType,
+    cycleId: request.cycleId,
+    attemptId: request.attemptId,
+    completedTaskCount: request.completedTaskCount,
+  }
+}
+
 export function formatLimitTarget(limit: LimitTarget): string {
   if (limit === null) return 'No limit'
   const hours = Math.floor(limit / 60)
@@ -474,16 +566,10 @@ export async function submitLimitRequest(
   request: PendingLimitRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(
-    () =>
-      postApprovalRequest({
-        requestType: 'app_limit',
-        packageName: request.packageName,
-        appName: request.appName,
-        currentLimit: request.currentLimit,
-        targetLimit: request.targetLimit,
-        message: request.message,
-      }),
+  const identity = limitRequestIdentity(request)
+  return submitTrackedApprovalRequest(
+    identity,
+    { ...identity, message: request.message },
     onStateChange,
   )
 }
@@ -492,16 +578,10 @@ export async function submitFocusPauseRequest(
   request: PendingFocusPauseRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(
-    () =>
-      postApprovalRequest({
-        requestType: 'focus_pause',
-        packageName: request.packageName,
-        appName: request.appName,
-        currentPauseEnabled: true,
-        targetPauseEnabled: false,
-        message: request.message,
-      }),
+  const identity = focusPauseRequestIdentity(request)
+  return submitTrackedApprovalRequest(
+    identity,
+    { ...identity, message: request.message },
     onStateChange,
   )
 }
@@ -509,21 +589,18 @@ export async function submitFocusPauseRequest(
 export async function submitFriendControlDisableRequest(
   request = createFriendControlDisableRequest(),
 ): Promise<void> {
-  await submitWithRetries(() => postApprovalRequest(request))
+  const identity = friendControlRequestIdentity(request)
+  return submitTrackedApprovalRequest(identity, { ...identity, message: request.message })
 }
 
 export async function submitPauseCountdownRequest(
   request: PendingPauseCountdownRequest,
   onStateChange?: (state: SubmissionStateChange) => void,
 ): Promise<void> {
-  await submitWithRetries(
-    () =>
-      postApprovalRequest({
-        requestType: 'pause_countdown',
-        currentPauseSeconds: request.currentPauseSeconds,
-        targetPauseSeconds: request.targetPauseSeconds,
-        message: request.message,
-      }),
+  const identity = pauseCountdownRequestIdentity(request)
+  return submitTrackedApprovalRequest(
+    identity,
+    { ...identity, message: request.message },
     onStateChange,
   )
 }
@@ -531,6 +608,9 @@ export async function submitPauseCountdownRequest(
 export async function checkLimitRequestStatus(
   request: PendingLimitRequest,
 ): Promise<LimitRequestStatusResult> {
+  const identity = limitRequestIdentity(request)
+  const submissionError = await waitForInFlightSubmission(identity)
+  if (submissionError) return { status: 'pending', errorCode: submissionError }
   const params = new URLSearchParams({
     requestType: 'app_limit',
     packageName: request.packageName,
@@ -584,6 +664,9 @@ export async function checkLimitRequestStatus(
 export async function checkPauseCountdownRequestStatus(
   request: PendingPauseCountdownRequest,
 ): Promise<LimitRequestStatusResult> {
+  const identity = pauseCountdownRequestIdentity(request)
+  const submissionError = await waitForInFlightSubmission(identity)
+  if (submissionError) return { status: 'pending', errorCode: submissionError }
   const params = new URLSearchParams({
     requestType: 'pause_countdown',
     currentPauseSeconds: String(request.currentPauseSeconds),
@@ -628,6 +711,9 @@ export async function checkPauseCountdownRequestStatus(
 export async function checkFriendControlDisableRequestStatus(
   request: FriendControlDisableRequest,
 ): Promise<LimitRequestStatusResult> {
+  const identity = friendControlRequestIdentity(request)
+  const submissionError = await waitForInFlightSubmission(identity)
+  if (submissionError) return { status: 'pending', errorCode: submissionError }
   const params = new URLSearchParams({
     requestType: request.requestType,
     currentEnabled: String(request.currentEnabled),
@@ -769,6 +855,9 @@ export async function submitTaskRewardRequest(
 export async function checkTaskRewardRequestStatus(
   request: PendingTaskRewardRequest,
 ): Promise<LimitRequestStatusResult> {
+  const identity = taskRewardRequestIdentity(request)
+  const submissionError = await waitForInFlightSubmission(identity)
+  if (submissionError) return { status: 'pending', errorCode: submissionError }
   const params = new URLSearchParams({
     requestType: 'task_reward',
     cycleId: request.cycleId,
@@ -811,6 +900,9 @@ export async function checkTaskRewardRequestStatus(
 export async function checkFocusPauseRequestStatus(
   request: PendingFocusPauseRequest,
 ): Promise<LimitRequestStatusResult> {
+  const identity = focusPauseRequestIdentity(request)
+  const submissionError = await waitForInFlightSubmission(identity)
+  if (submissionError) return { status: 'pending', errorCode: submissionError }
   const params = new URLSearchParams({
     requestType: 'focus_pause',
     packageName: request.packageName,
