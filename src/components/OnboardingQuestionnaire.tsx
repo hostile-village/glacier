@@ -63,7 +63,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   const [apps, setApps] = useState<CatalogApp[]>([])
   const [suggestions, setSuggestions] = useState<AppUsageSuggestion[]>([])
   const [limits, setLimits] = useState<AppLimits>({})
-  const [limitsConfirmationReady, setLimitsConfirmationReady] = useState(false)
+  const [limitsConfirmationOpen, setLimitsConfirmationOpen] = useState(false)
   const [minuteInputs, setMinuteInputs] = useState<Record<string, string>>({})
   const [appSearch, setAppSearch] = useState('')
   const [focusTasks, setFocusTasks] = useState<FocusTask[]>([])
@@ -262,7 +262,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
   }, [pendingFriendControlRequest, friendControlStatusCheck])
 
   function setAppLimit(packageName: string, value: number | null) {
-    setLimitsConfirmationReady(false)
     setLimits((current) => ({ ...current, [packageName]: value }))
     setMinuteInputs((current) => {
       if (value === null) {
@@ -324,7 +323,15 @@ export default function OnboardingQuestionnaire({ step }: Props) {
     }
   }
 
-  async function continueToNextStep() {
+  async function continueToNextStep(confirmedLimits = false) {
+    if (step === 2 || step === 3) {
+      const hasLimits = Object.values(limits).some((limit) => typeof limit === 'number')
+      if (hasLimits && !confirmedLimits) {
+        setLimitsConfirmationOpen(true)
+        return
+      }
+    }
+
     setSaving(true)
     setError('')
     try {
@@ -347,14 +354,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
       }
 
       if (step === 2 || step === 3) {
-        const hasLimits = Object.values(limits).some((limit) => typeof limit === 'number')
-        if (hasLimits && !limitsConfirmationReady) {
-          setLimitsConfirmationReady(true)
-          setSaving(false)
-          return
-        }
         await saveAppLimitsStrict(limits)
-        setLimitsConfirmationReady(false)
         router.replace(step === 2 ? '/onboarding-apps' : '/onboarding-questions-cont')
       }
     } catch {
@@ -474,13 +474,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
         onClick={() => void continueToNextStep()}
         type="button"
       >
-        {saving
-          ? 'Saving…'
-          : limitsConfirmationReady
-            ? 'Are you sure? Save these limits'
-            : step === 2
-              ? 'Continue to all apps'
-              : 'Continue'}
+        {saving ? 'Saving…' : step === 2 ? 'Continue to all apps' : 'Continue'}
       </button>
     ) : (
       <button
@@ -557,9 +551,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                 <span>
                   <strong className="block">Require friend approval to relax restrictions</strong>
                   <small className="mt-1 block text-xs font-normal text-slate-500">
-                    When enabled, requests to raise or remove app limits or disable focus pauses are
-                    sent for friend approval. This setting can’t be turned off without friend
-                    permission.
+                    This setting can’t be turned off without friend permission.
                   </small>
                 </span>
               </label>
@@ -668,7 +660,6 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                             }))
                             const nextValue = Number(nextInput)
                             if (nextInput && nextValue >= 5 && nextValue <= 240) {
-                              setLimitsConfirmationReady(false)
                               setLimits((current) => ({
                                 ...current,
                                 [app.packageName]: nextValue,
@@ -789,11 +780,7 @@ export default function OnboardingQuestionnaire({ step }: Props) {
                     <button
                       aria-label="Decrease Pause Seconds"
                       className="grid size-9 place-items-center text-base font-bold disabled:opacity-35"
-                      disabled={
-                        pauseSeconds <= MIN_PAUSE_SECONDS ||
-                        (friendControlEnabled && pauseSeconds <= savedPauseSeconds) ||
-                        savingCountdown
-                      }
+                      disabled={pauseSeconds <= MIN_PAUSE_SECONDS || savingCountdown}
                       onClick={() =>
                         setPauseSeconds(
                           Math.max(MIN_PAUSE_SECONDS, pauseSeconds - PAUSE_SECONDS_STEP),
@@ -1065,6 +1052,74 @@ export default function OnboardingQuestionnaire({ step }: Props) {
           requestError={friendControlRequestError}
           requestState={friendControlRequestState}
         />
+      )}
+      {limitsConfirmationOpen && (
+        <div
+          className="fixed inset-0 z-[160] grid place-items-center bg-[#102d3b]/55 p-4 backdrop-blur-sm"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setLimitsConfirmationOpen(false)
+          }}
+          role="presentation"
+        >
+          <section
+            aria-describedby="app-limits-confirmation-message"
+            aria-labelledby="app-limits-confirmation-title"
+            aria-modal="true"
+            className="w-full max-w-md rounded-[28px] border border-white/80 bg-white p-6 text-[#102d3b] shadow-[0_30px_90px_rgba(16,45,59,.28)]"
+            role="alertdialog"
+          >
+            <div className="grid gap-4 text-center">
+              <svg
+                aria-hidden="true"
+                className="mx-auto size-12 text-red-600"
+                fill="none"
+                stroke="currentColor"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                strokeWidth="1.8"
+                viewBox="0 0 24 24"
+              >
+                <path d="M10.3 3.9 1.8 18.2A2 2 0 0 0 3.5 21h17a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+                <path d="M12 9v4m0 4h.01" />
+              </svg>
+              <h2
+                className="font-[Manrope] text-xl font-extrabold tracking-[-.03em]"
+                id="app-limits-confirmation-title"
+              >
+                Confirm your app limits
+              </h2>
+              <p
+                className="text-xl font-extrabold leading-snug"
+                id="app-limits-confirmation-message"
+              >
+                {friendControlEnabled
+                  ? "You will not be able to undo this decision without your friend's approval."
+                  : 'Save these app limits?'}
+              </p>
+              <div className="mt-2 grid grid-cols-2 gap-3">
+                <button
+                  className="rounded-xl bg-red-600 px-4 py-3 text-sm font-extrabold text-white transition hover:bg-red-700 disabled:opacity-60"
+                  disabled={saving}
+                  onClick={() => {
+                    setLimitsConfirmationOpen(false)
+                    void continueToNextStep(true)
+                  }}
+                  type="button"
+                >
+                  Yes
+                </button>
+                <button
+                  className="rounded-xl bg-slate-200 px-4 py-3 text-sm font-extrabold text-slate-700 transition hover:bg-slate-300 disabled:opacity-60"
+                  disabled={saving}
+                  onClick={() => setLimitsConfirmationOpen(false)}
+                  type="button"
+                >
+                  No
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
     </main>
   )
